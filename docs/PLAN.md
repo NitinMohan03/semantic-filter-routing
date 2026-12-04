@@ -15,7 +15,8 @@ For people and coding agents alike:
 3. **Changing the plan:**
    - If scope, method, metric or ordering changes, add a decision to §4 *first* (next `D-` number, date, who, what, why, and what it supersedes).
    - Then update the affected tasks in §3. Never silently rewrite a task's meaning.
-4. **Finishing a task:** set `Status` to `done` and add one line of evidence, such as the PR number, the output file, or the key numbers.
+   - Explain the decision in plain words in `docs/decisions_and_learnings.md` (why we chose it, what it replaced).
+4. **Finishing a task:** set `Status` to `done` and add one line of evidence, such as the PR number, the output file, or the key numbers. Add new results and anything that went wrong to `docs/decisions_and_learnings.md`.
 5. **Conflicts:** if the plan, a decision and the code disagree, or two teammates' decisions conflict, an agent must **stop and ask a human**. It must not pick a side on its own.
 6. Plan edits go through PRs like code. Keep the diff small, so the decision is reviewable.
 

@@ -17,6 +17,8 @@ model and its calibration**, not the router.
 
 **Picking up from a teammate?** Read [docs/PLAN.md](docs/PLAN.md) (tasks, owners, decision
 log; the newest decision wins) and the design and working rules below first.
+[docs/decisions_and_learnings.md](docs/decisions_and_learnings.md) tells the story behind the
+decisions: what we chose, why, and what went wrong along the way.
 
 ## Quick start (laptop, no models, about 1 minute)
 Requires Python ≥ 3.11.
@@ -107,7 +109,7 @@ intervals are wide.
 | `semroute/analysis/` | report tables, plots, failure examples, oracle pilot gate |
 | `configs/` | `dryrun`, `kaggle_pilot`, `kaggle_full`, `jev_local_pilot` |
 | `scripts/` | the pipeline commands above, plus `probe_jev.py` and `download_sembench.py` |
-| `docs/` | plan, data survey, free-GPU guide, report outline |
+| `docs/` | plan, decisions and learnings, data survey, Jev API notes, free-GPU guide, report outline |
 
 ## Design rules
 Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §4.
@@ -138,6 +140,8 @@ Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §
   never in the tracked `.env.example`. Share big outputs as `outputs.zip`.
 - Tests stay offline: fake every model. Run `pytest` before every commit.
 - Plan changes go through PRs: log the decision in PLAN.md §4 first, then edit the tasks.
+- Every new decision, result or lesson also goes into `docs/decisions_and_learnings.md`, in
+  plain words.
 - New knobs go in `semroute/config.py` with defaults that keep existing configs working; keep
   `configs/dryrun.yaml` runnable.
 - Before running anything that calls a model, state its cost (calls and $). The only paid
