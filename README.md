@@ -1,0 +1,158 @@
+# semantic-filter-routing
+
+Project 8, Direction 1. Does Jev's calibrated confidence let a cheap-model → strong-LLM
+router for semantic filters skip more strong-LLM calls, with less per-query threshold tuning,
+than a cheap LLM used as is or calibrated by us?
+
+The router scores every record with a cheap model. Scores ≥ `hi` are accepted, scores ≤ `lo`
+are rejected, and everything in between goes to the strong LLM. The study varies the **cheap
+model and its calibration**, not the router.
+
+| Question | Answered by |
+|---|---|
+| **Q1** How many strong-LLM calls does each cheap model avoid at a fixed precision/recall target? | `report/q1.csv`, `q1_paired.csv`, frontier plots |
+| **Q2** Does a fixed, untuned threshold still meet the target? | `report/q2.csv` |
+| **Q3** Do thresholds chosen on some filters transfer to unseen ones? | `report/lofo.csv`, `transfer.csv` |
+| **Q4** When does it break (rare matches, vague or subjective filters)? | `report/failure_buckets.csv`, `failure_examples.csv` |
+
+**Picking up from a teammate?** Read [docs/PLAN.md](docs/PLAN.md) (tasks, owners, decision
+log; the newest decision wins) and the design and working rules below first.
+
+## Quick start (laptop, no models, about 1 minute)
+Requires Python ≥ 3.11.
+```
+python -m venv .venv
+.venv\Scripts\activate                      # Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev,plots]"
+python scripts/download_sembench.py         # pinned SemBench commit, checksum-verified
+pytest                                      # offline: fakes stand in for every model
+python scripts/reproduce.py configs/dryrun.yaml
+```
+The dry run uses synthetic scorers with known calibration and a mock oracle (human labels
+with 2% flips). Its numbers test the pipeline; they are not findings.
+
+## Real run (free GPU; Jev about $0.30)
+The team does not pay for LLM APIs, except Jev itself (decision D-13). The cheap model and the
+strong LLM are open-weight and run on a free Kaggle or Colab T4 through [notebooks/kaggle_collect.ipynb](notebooks/kaggle_collect.ipynb); step by step
+in [docs/free_compute.md](docs/free_compute.md).
+
+| Role | Model |
+|---|---|
+| Cheap model | `Qwen/Qwen2.5-1.5B-Instruct`, P(yes) from next-token logits |
+| Strong LLM (oracle) | `Qwen/Qwen2.5-14B-Instruct`, 4-bit; alternate `Mistral-Small-24B-Instruct-2501` |
+| Jev | `jev-1.14.0` on the TypeSafe API: `jev_prob` (yes/no probability), `jev_conf` (choice confidence); [docs/jev_api.md](docs/jev_api.md) |
+
+1. **Pilot** (`configs/kaggle_pilot.yaml`, 3 filters × 100 records). `oracle_report.py` prints
+   `GATE: PASS / FAIL / INCONCLUSIVE` for the oracle (balanced accuracy, decision D-11) and the
+   projected hours for the full run, plus a `SCORER OK / WARN` check on Jev's scores (ties, AUC).
+2. **Full collection** (`configs/kaggle_full.yaml`, 12 filters, about 16k pairs), then
+   `reproduce.py --skip-collect` builds every table from the cache.
+3. Download `outputs.zip` and unzip it into the repo. Everything after that runs offline.
+
+The strong LLM is an open 14B model, not the "top-tier model" in the proposal, because of the
+$0 budget. The perfect-oracle ablation (human labels as the oracle) bounds the effect, and the
+report states the deviation.
+
+## Pipeline
+"Score once, route offline": every model sees every record once, responses are cached in
+SQLite, and all experiments replay the cached scores.
+
+```
+python scripts/collect_scores.py   <cfg> [--offline]   # scores + oracle answers -> data/scores/<name>/<filter>.parquet
+python scripts/oracle_report.py    <cfg>               # oracle vs cheap model; pilot gate
+python scripts/calibrate.py        <cfg>               # temperature / Platt / isotonic on the calib split
+python scripts/run_experiment.py   <cfg> [--oracle-mode human_labels]
+python scripts/make_report_figs.py <cfg>               # M4: Q1, Q2, label efficiency, frontier, ablation
+python scripts/make_m5_report.py   <cfg>               # M5: LOFO, category transfer, failure cases
+python scripts/reproduce.py        <cfg> [--verify]    # all of the above from the cache, no model calls
+```
+
+- **Splits:** each filter is split 20 / 20 / 60 into calib / thresh / eval (seeded, stratified).
+  Calibrators see calib only, thresholds are picked on thresh only, metrics use eval only.
+- **Selectors:** `fixed_apriori` (hi = P\*, lo = 1 − R\*, no labels), `fixed_global`
+  (leave-one-filter-out), `sample` (LOTUS-style), `adaptive` (simplified BARGAIN-style).
+- **Baselines:** oracle on everything, cheap model only, random routing at the same budget.
+- **Cost:** the primary metric is strong-LLM calls, counting routed records, threshold labels
+  and calibration labels. `report/cost.csv` adds dollars and runtime per query: Jev at its
+  measured token cost, the free local models at hosted reference prices (modeled).
+- **Quality:** precision, recall and F1 against SemBench human labels; agreement with the
+  oracle is reported separately (`*_vs_oracle`).
+- **Reproducibility:** the SemBench commit and model revisions are pinned. `reproduce.py` runs
+  with `SEMROUTE_OFFLINE=1`, so a cache miss stops the run instead of calling a model;
+  `--verify` reruns from scratch and checks every table is identical.
+
+Outputs: `results/<name>/report/` (tables as CSV plus `tables.md` / `tables_m5.md`, figures as
+PNG), `results/<name>_labeloracle/` (ablation), `results/<name>/calibration_*.csv` and
+`reliability/*.png`.
+
+## Data
+12 SemBench text filters with human labels ([docs/tasks.md](docs/tasks.md)):
+- movie reviews (subjective): `positive`, `negative`, `enthusiastic`, `harsh`;
+- medical symptoms (factual, rare at 4.2%): `allergy`, `acne`, `malaria`, `migraine`;
+- medical grouped (vaguer): `skin`, `respiratory`, `fever_infection`, `digestive`.
+
+Caveats: the subjective filters all come from one dataset, so Q3's category split is
+confounded with the dataset; the rare filters have about 30 positives in eval, so their
+intervals are wide.
+
+## Repository layout
+| Path | Contents |
+|---|---|
+| `semroute/data/` | records, the single shared prompt, splits, SemBench loader |
+| `semroute/scorers/` | cheap scorers (local LLM, Jev, synthetic) with caching and a cost ledger |
+| `semroute/calibration/` | calibrators and calibration metrics (ECE, Brier, reliability) |
+| `semroute/oracle/` | strong LLM: local open model (real runs), mock (tests and dry runs) |
+| `semroute/routing/` | router, threshold search, selectors, baselines |
+| `semroute/experiments/` | score collection, routing grid, category transfer |
+| `semroute/analysis/` | report tables, plots, failure examples, oracle pilot gate |
+| `configs/` | `dryrun`, `kaggle_pilot`, `kaggle_full`, `jev_local_pilot` |
+| `scripts/` | the pipeline commands above, plus `probe_jev.py` and `download_sembench.py` |
+| `docs/` | plan, data survey, free-GPU guide, report outline |
+
+## Design rules
+Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §4.
+1. **Same prompt for every model** (`render_prompt`): cheap model, strong LLM and Jev see identical text.
+2. **Cache everything.** Anything that changes a model's output (quantization, revision, …) is part of the cache key.
+3. **Split discipline.** Calibrators fit on calib only, thresholds on thresh only, metrics on eval only.
+   `fixed_global` picks thresholds on the *other* filters' thresh splits.
+4. **Route on log-odds, not probabilities.** Float64 probabilities saturate to exactly 0/1 when
+   |logit| > ~37, which ties records. Score tables store `logit_<scorer>`.
+5. **Common random numbers.** Every scorer gets the same labelled sample per (filter, n, seed),
+   so scorer comparisons are paired.
+6. **`fixed_apriori`** uses hi = P\*, lo = 1 − R\*: no labels, the purest calibration test (Q2).
+7. **`adaptive` is a simplified BARGAIN** (Clopper–Pearson tests at δ/2 per side, batched, early
+   stop). Its guarantee is approximate; the report says so.
+8. **`sample` and `adaptive` depend only on the ranking of scores**, so monotone recalibration
+   (temperature, Platt, isotonic) cannot change their results. Calibration only matters for the
+   fixed thresholds.
+9. **Costs.** `oracle_calls` = routed + threshold labels + calib labels (the primary metric).
+   Dollars carry a basis column: `measured` (Jev's ledger tokens), `modeled` (reference price ×
+   tokens for the free local models; the cheap-model price is an unverified placeholder) or
+   `config`. Calibrated scorers are charged their calib labels; Jev is not.
+10. **Oracle refusals and unparseable answers** are flagged in `oracle_refused` and stored as
+    `False`, never guessed.
+
+## Working rules
+- One branch per piece of work, PR into `main`, reviewed by another teammate.
+- Never commit `.env`, `data/` or `results/` (except `results/summary/`). Secrets go in `.env`,
+  never in the tracked `.env.example`. Share big outputs as `outputs.zip`.
+- Tests stay offline: fake every model. Run `pytest` before every commit.
+- Plan changes go through PRs: log the decision in PLAN.md §4 first, then edit the tasks.
+- New knobs go in `semroute/config.py` with defaults that keep existing configs working; keep
+  `configs/dryrun.yaml` runnable.
+- Before running anything that calls a model, state its cost (calls and $). The only paid
+  component is Jev (D-13, D-15); scope is frozen (D-16).
+- Judge model quality by balanced accuracy, not accuracy or F1: "always no" is 95.8% accurate on
+  the 4.2% filters.
+
+## Status
+Code for every milestone is in place and tested on the dry run. Jev is probed and wired in.
+Real results wait on the Kaggle pilot and full collection. Live status:
+[docs/PLAN.md](docs/PLAN.md) §3.
+
+## Team
+- **Nitin Mohan:** data, splits, API setup, caching, experiment runner.
+- **Tilak Bhansali:** score collection, calibration, calibration analysis and plots.
+- **Nihal Ajayakumar:** routing pipeline and the threshold methods.
+- **Everyone:** transfer study (Q3), failure cases (Q4) and the final report; each part has one
+  owner and one reviewer.

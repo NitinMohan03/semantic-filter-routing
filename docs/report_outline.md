@@ -1,0 +1,113 @@
+# Final report outline (T6.4)
+
+The structure follows the proposal (§1–§6) and maps each section to the generated output that
+feeds it, so the report can be filled in as soon as the real results exist. Everything below
+comes from `python scripts/reproduce.py configs/kaggle_full.yaml`; paths are under
+`results/kaggle_full/`. Dry-run numbers must never appear in the report.
+
+Owners follow the proposal: one main writer per section, another member reviews it.
+
+## 1. Introduction (≈ ½ page)
+- Semantic filters, why strong-LLM calls dominate cost, routing as the fix.
+- The question: does Jev's calibration buy fewer strong-LLM calls and less tuning than a
+  cheap LLM used as is, or calibrated by us?
+- Contributions: the comparison under LOTUS- and BARGAIN-style selection; the fixed-threshold
+  test (Q2); transfer (Q3); failure cases (Q4); a reproducible pipeline.
+
+## 2. Related work (≈ ½ page)
+LOTUS [1], BARGAIN [2], Abacus [3], proxy models [4], LTS [5], SUPG [6], SemBench [7],
+Jev [8], temperature scaling [9] (reference list in the proposal). Key point from the
+proposal: the fair comparison is Jev against a cheap model *we* calibrate.
+
+## 3. Setup
+### 3.1 Models
+| Role | Model | Notes |
+|---|---|---|
+| Cheap | Qwen2.5-1.5B-Instruct | P(yes) from next-token logits |
+| Cheap, calibrated | same + temperature / Platt / isotonic | fit on calib split only |
+| Jev | `jev-1.14.0` (TypeSafe API): `jev_prob` = `noul` P(yes); `jev_conf` = `choice` confidence (a margin, 2·P − 1) mapped to P(match) | `docs/jev_api.md`, D-13; the one paid component |
+| Strong (oracle) | Qwen2.5-14B-Instruct, 4-bit | or the alternate, if the pilot gate failed |
+
+**Must state (D-4, D-5):** the proposal planned a "top-tier" strong LLM; we used an open 14B
+model because the budget was $0. Give the pilot gate result (`oracle_report.py` output) and
+the perfect-oracle ablation (§5.5) as the bound on its effect. Pinned revisions: D-12.
+
+### 3.2 Router and threshold selection
+Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_global`,
+`sample` (LOTUS-style), `adaptive` (simplified BARGAIN-style).
+**Must state:** the adaptive guarantee is approximate (Clopper–Pearson fixed-sequence tests at
+δ/2 per side, batched sampling, early stop; README design rule 7).
+
+### 3.3 Data, splits and metrics
+- 12 SemBench filters (`docs/tasks.md`), 20/20/60 calib/thresh/eval, targets
+  {(0.8,0.8), (0.9,0.9), (0.95,0.9), (0.9,0.95)}, label budgets n ∈ {50,100,200,500}, 10 seeds.
+- Quality vs human labels; agreement with the oracle separately.
+- Cost: strong-LLM calls (routed + threshold labels + calib labels). Dollars are modeled
+  (D-8); actual spend $0.
+- Intervals: t-interval over filters for means; Clopper–Pearson for met rates.
+
+## 4. Calibration of the cheap scorers (T4.5, Tilak)
+- Source: `calibration_summary.csv`, `calibration_fits.csv`, `reliability/*.png`.
+- Table: ECE and Brier per scorer (raw, temp, platt, iso, Jev) per filter or averaged.
+- One reliability figure per scorer.
+
+## 5. Results
+### 5.1 Q1: strong-LLM calls avoided at a fixed target
+- Source: `report/q1.csv`, `report/q1_paired.csv`, `report/frontier_P*_R*.png`.
+- Main comparison: Jev vs `cheap_raw` vs `cheap_raw_temp` (paired table, same filters,
+  targets, n and seeds).
+- Always show `met_rate` next to `saved_frac`: savings that miss the target do not count.
+
+### 5.2 Q2: fixed thresholds without tuning
+- Source: `report/q2.csv`.
+- `met_rate` of `fixed_apriori` and `fixed_global` per scorer and target, with CIs. This is
+  the direct calibration test. Recall (README design rule 8): monotone recalibration cannot change
+  `sample`/`adaptive`, so calibration only shows up here.
+
+### 5.3 Label efficiency
+- Source: `report/label_efficiency.csv`, `report/label_efficiency_P*_R*.png`.
+- Total strong-LLM calls (`calls_rel`, labels included) and met rate against n.
+
+### 5.4 Q3: transfer to unseen filters
+- Source: `report/lofo.csv`, `report/lofo_per_filter.csv`, `report/transfer.csv`.
+- Leave-one-filter-out, then factual ↔ subjective transfer (D-10: the test filter is never
+  in the fitting set).
+- **Must state:** category is confounded with dataset (all subjective filters are movie
+  reviews, all factual ones medical).
+
+### 5.5 Perfect-oracle ablation
+- Source: `report/ablation.csv`.
+- How much of any shortfall comes from the oracle's own errors (`met_gap`).
+
+### 5.6 Q4: where it breaks
+- Source: `report/failure_buckets.csv`, `report/failure_examples.csv`.
+- Rare (4.2%) vs common filters; vague vs crisp (D-10 tags).
+- Two to four confidently wrong examples with their text, per scorer.
+- **Must state:** rare filters have about 30 eval positives; report their CIs.
+
+### 5.7 Runtime and cost
+- Source: `report/cost.csv` (D-14): `cheap_usd`, `oracle_usd`, `total_usd`, `usd_per_1k`,
+  `latency_total_s`, `runtime_rel` (vs oracle-all), with the cost basis of each price.
+- Jev's dollars are measured (real tokens × its price); the local models' are modeled at
+  hosted reference prices. Say which is which; free-GPU latency depends on hardware.
+
+## 6. Discussion and limitations
+Checklist; each item must appear:
+- [ ] Open 14B oracle instead of a top-tier model (D-4, D-5) and what the ablation shows.
+- [ ] Adaptive selector's guarantee is approximate.
+- [ ] Category/dataset confound in Q3.
+- [ ] Wide intervals on the rare filters.
+- [ ] Grouped medical labels depend on our disease → group mapping (`docs/tasks.md`).
+- [ ] Medical texts may be templated, so accuracy can hit a ceiling.
+- [ ] Jev fields and their meaning (`docs/jev_api.md`), provider and pinned version.
+- [ ] Dollars: Jev's are real and measured (≈ $0.30 total); the open models' are modeled, not spent.
+- [ ] Jev scores are rounded to 2 decimals (ties); `jev_conf`'s confidence is a margin, not a probability (`docs/jev_api.md`).
+
+## 7. Reproducibility
+- One command: `python scripts/reproduce.py configs/kaggle_full.yaml --skip-collect` from
+  `outputs.zip`; `--verify` result (T6.2).
+- Pinned SemBench commit and model revisions; seeds; cache keyed on model, prompt and params.
+
+## Appendix
+Per-filter tables (`report/lofo_per_filter.csv`, per-filter rows of `routing_results.parquet`),
+full failure-example list, config files used.

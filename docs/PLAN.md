@@ -1,0 +1,179 @@
+# Development plan
+
+This is the team's single source of truth for **what to build, in what order, and why**. It covers the remaining tasks, how each is done, and every decision made along the way.
+
+`README.md` (repo root) explains how to work in the repo: setup, pipeline, design and working rules. This file says what to work on.
+
+## How to use and edit this plan
+For people and coding agents alike:
+
+1. **Before starting work:**
+   - Run `git pull`, then read §4 (Decision log), newest entries first.
+   - Run `git log -p -- docs/PLAN.md` to see what changed since you last looked.
+   - **The newest decision wins** over any older text in this file, in `README.md`, or in the code.
+2. **Claim a task** before working on it: set its `Owner` and change `Status` to `in progress`, in a small commit or PR. This stops two people (or two agents) from doing the same work.
+3. **Changing the plan:**
+   - If scope, method, metric or ordering changes, add a decision to §4 *first* (next `D-` number, date, who, what, why, and what it supersedes).
+   - Then update the affected tasks in §3. Never silently rewrite a task's meaning.
+4. **Finishing a task:** set `Status` to `done` and add one line of evidence, such as the PR number, the output file, or the key numbers.
+5. **Conflicts:** if the plan, a decision and the code disagree, or two teammates' decisions conflict, an agent must **stop and ask a human**. It must not pick a side on its own.
+6. Plan edits go through PRs like code. Keep the diff small, so the decision is reviewable.
+
+Status values: `todo` · `in progress` · `blocked (<why>)` · `done` · `dropped (see D-x)`.
+
+---
+
+## 1. Goal and scope
+Test whether **Jev's calibrated scores** make cheap-model → strong-LLM routing for semantic filters:
+- (a) skip more strong-LLM calls at a fixed precision/recall target, and
+- (b) need less per-query threshold tuning.
+
+The comparison is against an uncalibrated cheap LLM and the same cheap LLM calibrated by us (temperature, Platt, isotonic). This answers **Q1–Q4** from the proposal (`README.md`).
+
+**In scope:**
+- **Scorers:** `jev_prob`, `jev_conf`, `cheap_raw` and `cheap_raw_{temp,platt,iso}`.
+- **Selectors:** `fixed_apriori`, `fixed_global`, `sample` (LOTUS-style) and `adaptive` (BARGAIN-style).
+- **Baselines:** oracle-all, cheap-only and random routing at a matched budget.
+- **Data:** the 12 SemBench text filters.
+- **Grid:**
+  - targets {(0.8, 0.8), (0.9, 0.9), (0.95, 0.9), (0.9, 0.95)};
+  - 10 seeds;
+  - threshold-label budgets n ∈ {50, 100, 200, 500}.
+
+**Out of scope (frozen, D-16):**
+- A new routing algorithm or threshold method.
+- New infrastructure (Spark, a database, a service): the data fits one machine.
+- Paid APIs (D-4), except Jev itself (D-13, about $0.30 in total). No paid oracle.
+- Stretch only, after M5 is done: an extra dataset (T5.5) and a second cheap open model (T5.6).
+
+## 2. Milestones
+| # | Milestone | Owner (proposal) | Done when |
+|---|---|---|---|
+| M1 | Setup and data | Nitin | Pilot runs end-to-end; cost per 1k records is known for each model |
+| M2 | Scores and calibration | Tilak | Score tables in `data/scores/`, plus a calibration summary (ECE, Brier per model per filter) |
+| M3 | Routing pipeline | Nihal | A full run produces `routing_results.parquet`; unit tests pass |
+| M4 | Main experiments (Q1, Q2) | Nitin runs, all review | Q1 table, Q2 table, cost-vs-quality plots |
+| M5 | Transfer and failure cases (Q3, Q4) | Together | Transfer results, plus a list of failure cases with examples |
+| M6 | Write-up and reproducibility | All | Fresh clone → one command regenerates every table; report written |
+
+## 3. Task list
+Keep each row short and put detail under the milestone. The IDs are stable, so refer to tasks by ID in commits and PRs.
+
+### M1–M3 (code done)
+| ID | Task | Owner | Status | Evidence |
+|---|---|---|---|---|
+| T1.1 | Scaffold: cache, ledger, config, splits, tests | Nitin | done |  |
+| T1.2 | SemBench survey and loader, 12 filters | Nitin | done | `docs/tasks.md` |
+| T1.3 | Jev probe script | Nitin | done | `scripts/probe_jev.py` |
+| T1.4 | **Run the Jev probe** and fill in `docs/jev_api.md` and the `jev:` config | Nitin | done | D-13; 8 probe calls to `jev-1.14.0` (~$0.0001); `docs/jev_api.md`; `JevCfg` defaults |
+| T2.1 | Scorers (Jev, local LLM, synthetic), calibrators, metrics, reliability plots | Nitin | done |  |
+| T3.1 | Router, 4 selectors, 3 baselines, runner | Nitin | done |  |
+| T3.2 | Free strong-LLM oracle, perfect-oracle ablation, modeled cost | Nitin | done |  |
+
+### Data collection (needed before M4)
+| ID | Task | Owner | Status | Evidence |
+|---|---|---|---|---|
+| T4.0a | Kaggle pilot (`configs/kaggle_pilot.yaml`) and the oracle gate (`scripts/oracle_report.py`) | — | todo (gate automated, D-11; Jev scorer check, D-13; run the notebook with the Jev secrets) | |
+| T4.0b | Pin `local.revision` and `strong_local.revision` to the downloaded SHAs | Nitin | done | D-12; SHAs in `configs/kaggle_*.yaml` (`pilot.yaml` was removed in D-16); `tests/test_configs.py` |
+| T4.0c | Add Jev scorers to the Kaggle configs once T1.4 is done | Nitin | done | `jev_prob`, `jev_conf` in `configs/kaggle_*.yaml`; notebook reads `JEV_API_KEY` / `JEV_BASE_URL` secrets |
+| T4.0d | Full collection (`configs/kaggle_full.yaml`), calibrate, share `outputs.zip` | — | todo (after T4.0a and T4.0c) | |
+
+**T4.0a gate (D-11).** `oracle_report.py` prints `GATE: PASS / FAIL / INCONCLUSIVE`:
+- per scenario (movie, medical), the oracle's mean **balanced accuracy** is ≥ 0.85 and beats the cheap model's by ≥ 0.05;
+- mean `both_wrong` ≤ 0.05;
+- only filters with ≥ 10 positives and ≥ 10 negatives count; a scenario with none is INCONCLUSIVE.
+
+If the gate fails, switch to the alternate oracle (Mistral-Small-24B) and log a decision.
+
+**T4.0a Jev scorer check (D-13).** The same report prints, per base scorer, AUC, balanced accuracy, the share of scores at exactly 0/1, the largest tie and the yes-bias, with `SCORER OK / WARN` against `cheap_raw`. WARN if > 20% of scores are at 0/1, balanced accuracy is below the cheap model's, or AUC is more than 0.05 below it. A WARN does not stop the run: it is a finding for Q1/Q4. Discuss it before the full run.
+
+### M4: Main experiments (Q1, Q2)
+| ID | Task | Owner | Status | Evidence |
+|---|---|---|---|---|
+| T4.1 | `semroute/analysis/tables.py`: Q1 table | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.2 | Q2 table | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.3 | Label-efficiency table/plot | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.4 | Cost-vs-quality curves | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.5 | Calibration table for the real scorers (from `calibrate.py` output) | Tilak | todo | |
+| T4.6 | `scripts/make_report_figs.py`: regenerate all M4 tables and figures from `results/` | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.7 | Perfect-oracle ablation rows next to the real-oracle rows | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+
+How each is computed:
+- **T4.1 (Q1):** `saved_frac = 1 − oracle_frac` per scorer × selector × target. Mean ± 95% interval over seeds and filters, with `met_rate` next to it.
+  - Main comparison: Jev vs `cheap_raw` vs `cheap_raw_temp`.
+- **T4.2 (Q2):** `met_rate` of `fixed_apriori` and `fixed_global` per scorer and target, with Clopper–Pearson CIs.
+  - This is the direct calibration test.
+- **T4.3:** `saved_frac` and `met_rate` against n for `sample` and `adaptive`.
+  - Total oracle calls *including* threshold and calib labels (`oracle_calls`).
+- **T4.4:** oracle fraction (x) against F1 vs human labels (y). For each scorer, sweep (lo, hi) on the eval split as an oracle-free *reference frontier*, then overlay each selector's operating points.
+  - The frontier is for plots only; selectors never see eval.
+- **T4.7:** shows how much of any shortfall comes from the oracle's own errors.
+
+### M5: Transfer and failure cases (Q3, Q4)
+| ID | Task | Owner | Status | Evidence |
+|---|---|---|---|---|
+| T5.1 | Leave-one-filter-out results from `fixed_global` (already in the runner) | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.2 | Category transfer matrix | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.3 | Failure buckets | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.4 | Failure examples | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.5 | (Stretch, only if time allows) extra rare or ambiguous dataset, e.g. ecomm | — | todo | |
+| T5.6 | (Stretch, only if time allows) second cheap open model as another `cheap_raw` baseline | — | todo | D-16 |
+
+How each is done:
+- **T5.1:** report `met_rate` and `saved_frac` on the held-out filters.
+- **T5.2:** fit global thresholds on one category's thresh splits and test on the other's eval splits. Categories: factual (medical) and subjective (movie).
+  - New: `semroute/experiments/transfer.py`.
+  - Caveat: category is confounded with dataset (`docs/tasks.md`).
+- **T5.3:** group results by selectivity (the rare 4.2% filters vs the rest) and by vagueness (grouped medical, `movie_enthusiastic` / `movie_harsh`). Vagueness follows the filter tags in `semroute/data/sembench.py` (D-10).
+- **T5.4:** pull records with |logit| large but wrong, per scorer, for the report.
+- **T5.5:** scope rule in D-1.
+- **T5.6:** the proposal says "other inexpensive models"; one local cheap model plus its calibrated variants covers the comparison. A second model is only added after M5, on the same prompt and splits (D-16).
+
+### M6: Write-up and reproducibility
+| ID | Task | Owner | Status | Evidence |
+|---|---|---|---|---|
+| T6.1 | One-command reproduce (`scripts/reproduce.py` or Makefile) | Nitin | done | `scripts/reproduce.py`; dry run end to end, collect runs `--offline` (no model calls) |
+| T6.2 | Reproducibility check | Nitin | blocked (passes on the dry run; repeat on T4.0d data) | `reproduce.py --verify`: dry run 18/18 CSV/parquet files identical |
+| T6.3 | README cleanup | Nitin | done | README rewritten as a user guide (questions → outputs, quick start, real run, pipeline, layout) |
+| T6.5 | Cost and runtime table (proposal 4.6: total $ incl. cheap-model calls; runtime per query) | Nitin | done (code; needs T4.0d data) | D-14; `report/cost.csv`; `tests/test_jev_cost.py` |
+| T6.4 | Final report | All | in progress (outline) | `docs/report_outline.md`: sections, source file per result, must-state checklist |
+
+- **T6.1:** cache → calibrate → experiments (both oracle modes) → figures. No model calls when the cache is complete.
+- **T6.2:** delete `results/`, rerun, and compare the tables for the same seeds.
+- **T6.4** must state:
+  - the oracle deviation (D-4, D-5);
+  - that the adaptive guarantee is approximate;
+  - the category/dataset confound;
+  - the CIs on the rare filters.
+
+## 4. Decision log
+Newest first. Never delete an entry; supersede it with a new one.
+
+Format: `D-n · YYYY-MM-DD · who · decision — why. Supersedes: …`
+
+- **D-16 · 2026-12-03 · Nitin** · **Scope freeze.** No new scope until the write-up: no new routing or threshold method, no new infrastructure (Spark, databases), no new paid component. A second cheap open model (T5.6) and extra datasets (T5.5) are stretch goals, started only after M5. If free GPU time runs short, shrink the grid (fewer seeds or targets) rather than drop filters or scorers, and log it. The unused paid-oracle code and the redundant `configs/pilot.yaml` were dropped. — the research questions are covered by the current code; the remaining risk is running it on real data, not missing features. Supersedes the optional paid-oracle part of D-4.
+- **D-15 · 2026-12-02 · team (Nitin, Tilak, Nihal)** · The team approves the Jev spend: about $0.30 for the full run (laptop pilot $0.005 already spent). Everything else stays $0. — confirms D-13, which was pending team sign-off. Supersedes the "team to confirm" note on D-13.
+- **D-14 · 2026-12-02 · Nitin** · Dollar and runtime columns cover the whole query (proposal 4.6): `cheap_calls` = eval records + threshold labels + calib labels; `cheap_usd` = cheap_calls × per-call price (Jev: its token price × mean ledger tokens, "measured"; local cheap model: `cheap_reference_price` × tokens, "modeled", a placeholder until checked); `total_usd` = cheap_usd + oracle_usd; `latency_total_s` = cheap scorer on eval + oracle on routed records. New `report/cost.csv`. `frontier.csv` is written even with `--no-plots`. — the old `cheap_usd` read only a per-call price, so token-priced Jev showed $0 and the local cheap model was free while the oracle was priced: total $ was not comparable. Call counts stay the primary cost metric (D-8).
+- **D-13 · 2026-12-02 · Nitin (team to confirm)** · Jev comes from the TypeSafe API directly (`https://api.typesafe.ai/v1/systemone`), pinned to `jev-1.14.0`. **Jev is the one paid component** (about $0.042 per 1M input tokens: pilot < $0.01, full run ≈ $0.30); everything else stays $0. One call per record asks two questions about the shared prompt: `noul` → `jev_prob` (P(yes)), and a yes/no `choice` → `jev_conf`, whose `confidence` is a margin 2·P(chosen) − 1, converted back to P(match) (new field kind `margin`). The pilot adds a scorer check (ties at 0/1, AUC, balanced accuracy vs `cheap_raw`). — Jev is the treatment arm of Q1–Q3, so the project cannot answer its question without it; the probe (`docs/jev_api.md`) showed the confidence is not P(match) or P(chosen) and that scores are rounded to 2 decimals. Narrows D-4 ("no paid LLM APIs") to everything except Jev.
+- **D-12 · 2026-12-02 · Nitin** · Model revisions are pinned *before* the first GPU run, to the current Hugging Face commit SHAs: Qwen2.5-1.5B-Instruct `989aa798…`, Qwen2.5-14B-Instruct `cf98f3b3…`, alternate Mistral-Small-24B-Instruct-2501 `8f4e4ef3…` (full SHAs in the configs). — pinning after the download (the old T4.0b wording) risks the pilot and the full run loading different weights; the revision is part of the cache key.
+- **D-11 · 2026-12-02 · Nitin** · The T4.0a oracle gate is automated and uses **balanced accuracy**: per scenario, oracle ≥ 0.85 and ≥ cheap + 0.05; mean both_wrong ≤ 0.05; only filters with ≥ 10 positives and ≥ 10 negatives count. The pilot becomes 3 filters × 100 records (`movie_positive`, `med_skin`, `med_allergy`; `med_skin` added so the medical scenario has enough positives). — the old rule compared plain accuracy, and the old pilot (`med_allergy`, 50 records, ~2 positives) could not tell a useful oracle from "always no" (95.8% accurate); F1 fails the same way on `movie_positive` ("always yes" F1 0.85). Thresholds are a starting point; the team may revise them before the pilot runs. Supersedes the T4.0a "clear margin" wording.
+- **D-10 · 2026-12-02 · Nitin** · M5 definitions. (1) Category transfer (T5.2) always excludes the test filter from the source set, so source = test category is leave-one-out within the category and source `all` equals `fixed_global`. (2) The T5.3 vagueness bucket uses the `vague` tags in `semroute/data/sembench.py`: `med_skin`, `med_respiratory`, `med_digestive`, `movie_enthusiastic`, `movie_harsh`. `med_fever_infection` counts as crisp because its condition names the diseases. — one definition in code, no leakage of the test filter.
+- **D-9 · 2026-12-01 · Nitin** · Commits and PRs list only the teammates who wrote them as authors — the team wants a clean contributor list.
+- **D-8 · 2026-12-01 · Nitin** · The cost metric is **oracle call counts**. Dollars are "modeled": a hosted reference price × measured tokens, $0.20/$0.20 per 1M for Qwen2.5-14B on Fireworks, to be verified — real spend is $0, and Q1 is defined on calls.
+- **D-7 · 2026-12-01 · Nitin** · Add the perfect-oracle ablation (`--oracle-mode human_labels`) — it bounds the effect of using a weaker open oracle.
+- **D-6 · 2026-12-01 · Nitin** · Run models on free Kaggle (T4 ×2) or Colab GPUs via `notebooks/kaggle_collect.ipynb` — there is no local GPU and no budget.
+- **D-5 · 2026-12-01 · Nitin** · Strong LLM = `Qwen/Qwen2.5-14B-Instruct`, 4-bit, yes/no logits. Alternate: `mistralai/Mistral-Small-24B-Instruct-2501` if the pilot gate fails — free, fits a T4, and the alternate is a different model family from the cheap Qwen. Deviates from the proposal's "top-tier model"; the report must say so. Supersedes D-3.
+- **D-4 · 2026-12-01 · Nitin** · **$0 budget: no paid LLM APIs.** The Claude oracle stays as optional code and is never run without team OK — the team will not pay for API calls.
+- **D-3 · 2026-11-30 · Nitin** · Strong LLM = Claude Sonnet 5.5 — *superseded by D-5.*
+- **D-2 · 2026-11 · Nitin** · 12 SemBench text filters (movie ×4 subjective, medical ×8 factual) with human labels; ecomm deferred — these are the only text filters with ground truth in the repo (`docs/tasks.md`).
+- **D-1 · 2026-11 · team** · Scope follows the proposal exactly. Timeline is ignored; order is kept. No new routing algorithm. Extra datasets only "if time allows".
+- **D-0 · 2026-11 · team** · Cheap model = local open LLM (`Qwen/Qwen2.5-1.5B-Instruct`) scored from yes/no logits; strong LLM pluggable — full logits give a real P(yes) for calibration.
+
+## 5. Open questions
+Each needs an owner or a decision.
+
+- **Jev (D-13, D-15):** the team approved the Jev spend (≈ $0.30 total, D-15). Format, fields, price and latency are settled (`docs/jev_api.md`). The laptop pilot (`configs/jev_local_pilot.yaml`, 300 records, $0.005) answered the tie question: `jev_prob` is fine (AUC 0.90–0.95, no exact 0/1), `jev_conf` puts 43–70% of records at exactly 0/1 (WARN). New open point: on `med_skin` only 63–72% of records Jev scores ≥ 0.9 are positive, so `fixed_apriori` will likely miss P* = 0.9 there; check whether the disease → group mapping explains part of it.
+- **Cheap-model reference price (D-14):** `cheap_reference_price` is an unverified placeholder; set it from a real host listing before reporting any dollar figure.
+- **The pilot gate result** decides between the 14B oracle and the 24B alternate (T4.0a).
+- **The medical filters may be too easy** (templated text). If the pilot shows accuracy near the ceiling, decide whether to add ecomm (T5.5) or keep it as a reported limitation.
+- **Who owns which unassigned task** in §3.
