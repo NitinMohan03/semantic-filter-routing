@@ -1,0 +1,33 @@
+# Jev-only pilot on a laptop (no GPU): the same 3 filters x 100 records as kaggle_pilot,
+# scored by Jev only, with human labels as the oracle (mock, no flips). Checks Jev's score
+# resolution (ties at 0/1), AUC, balanced accuracy and yes-bias before the GPU run
+# (decision D-13). Paid: 300 Jev calls x ~400 input tokens, about $0.005.
+#   python scripts/collect_scores.py configs/jev_local_pilot.yaml
+#   python scripts/oracle_report.py  configs/jev_local_pilot.yaml --cheap jev_prob
+# The GATE line is meaningless here (the oracle is the human labels); read the SCORER lines.
+name: jev_local_pilot
+filters: [movie_positive, med_skin, med_allergy]
+max_records_per_filter: 100
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [jev_prob, jev_conf]
+calibration:
+  bases: []
+  methods: []
+scorers: [jev_prob, jev_conf]
+selectors: [fixed_apriori, sample]
+baselines: [oracle_all, cheap_only]
+targets:
+  - {precision: 0.9, recall: 0.9}
+sample_sizes: [20]
+n_seeds: 2
+
+jev:
+  model_id: jev-1.14.0
+  max_workers: 4
+
+strong_provider: mock
+mock_oracle: {flip: 0.0}
+
+pricing:
+  jev-1.14.0: {input_per_m: 0.042, output_per_m: 0.0}

@@ -1,0 +1,26 @@
+# Dry run of the M2 pipeline with synthetic scorers on the real SemBench filters.
+# Needs no models or API keys. synthetic_cal is calibrated by construction;
+# synthetic_over is overconfident (k=2.5), so temperature scaling should find T ~= 2.5.
+name: dryrun
+filters: []                     # all 12
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [synthetic_cal, synthetic_over]
+calibration:
+  bases: [synthetic_over]
+  methods: [temp, platt, iso]
+  ece_bins: 15
+
+strong_provider: mock
+mock_oracle: {flip: 0.02, seed: 0}
+
+# routing (M3)
+scorers: [synthetic_cal, synthetic_over, synthetic_over_temp]
+selectors: [fixed_apriori, fixed_global, sample, adaptive]
+baselines: [oracle_all, cheap_only, random]
+targets:
+  - {precision: 0.8, recall: 0.8}
+  - {precision: 0.9, recall: 0.9}
+sample_sizes: [100, 200]
+n_seeds: 5
+delta: 0.05

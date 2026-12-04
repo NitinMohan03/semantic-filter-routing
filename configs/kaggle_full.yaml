@@ -1,0 +1,61 @@
+# Full free collection on a Kaggle/Colab GPU (docs/free_compute.md): all 12 filters,
+# every record (~16k pairs), cheap Qwen2.5-1.5B + 4-bit Qwen2.5-14B oracle + Jev (paid API,
+# ~16k calls x ~400 input tokens, about $0.30). Run after
+# kaggle_pilot passes its gate. Resumable: rerun after a disconnect and cached calls are free.
+name: kaggle_full
+filters: []                 # all 12
+max_records_per_filter: null
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [jev_prob, jev_conf, cheap_raw]
+calibration:
+  bases: [cheap_raw]
+  methods: [temp, platt, iso]
+scorers: [jev_prob, jev_conf, cheap_raw, cheap_raw_temp]
+selectors: [fixed_apriori, fixed_global, sample, adaptive]
+baselines: [oracle_all, cheap_only, random]
+targets:
+  - {precision: 0.8, recall: 0.8}
+  - {precision: 0.9, recall: 0.9}
+  - {precision: 0.95, recall: 0.9}
+  - {precision: 0.9, recall: 0.95}
+sample_sizes: [50, 100, 200, 500]
+n_seeds: 10
+
+local:
+  # Hugging Face commit SHAs pinned 2026-12-02 (T4.0b, D-12): changing them changes the cache key
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+  batch_size: 16
+
+strong_provider: local
+strong_local:
+  model: Qwen/Qwen2.5-14B-Instruct
+  revision: cf98f3b3bbb457ad9e2bb7baf9a0125b6b88caa8
+  quantization: 4bit
+  batch_size: 8
+  # alternate if the pilot gate fails (D-5): model: mistralai/Mistral-Small-24B-Instruct-2501,
+  #   revision: 8f4e4ef338fcc155464a42e15580e27a3bc91dd9, device_map: auto (Kaggle T4 x2)
+
+# Qwen2.5-14B-Instruct hosted on Fireworks, $0.20/$0.20 per 1M (pricepertoken.com,
+# checked 2026-12-01; verify before reporting). Used for "modeled" oracle $ only.
+oracle_reference_price: {input_per_m: 0.20, output_per_m: 0.20}
+
+# Jev (TypeSafe AI), probed 2026-12-02 (docs/jev_api.md, D-13). The request/response
+# mapping is the JevCfg default: one call asks a `noul` (-> jev_prob) and a yes/no
+# `choice` question (-> jev_conf). Needs JEV_API_KEY and JEV_BASE_URL in .env (local) or
+# as Kaggle/Colab secrets (notebook). Paid: ~$0.042 per 1M input tokens, output free.
+jev:
+  model_id: jev-1.14.0       # pinned version; also the "model" in the request body
+  max_workers: 4
+
+# Jev is billed per input token (output free): TypeSafe price checked 2026-12-02, verify
+# before reporting. Measured tokens x this price -> cheap_usd for the Jev scorers.
+pricing:
+  jev-1.14.0: {input_per_m: 0.042, output_per_m: 0.0}
+
+# The local cheap model also costs $0; for a fair total-$ comparison with Jev it is priced
+# like the oracle, at a hosted reference price x measured tokens ("modeled").
+# UNVERIFIED placeholder: $0.02 per 1M for Qwen2.5-1.5B-Instruct. Set it from a real host
+# listing before reporting any dollar figure; call counts (Q1) do not depend on it.
+cheap_reference_price: {input_per_m: 0.02, output_per_m: 0.02}
