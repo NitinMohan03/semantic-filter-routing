@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "semroute"
+version = "0.1.0"
+description = "Confidence-based routing for LLM semantic filters (Jev vs. cheap LLMs)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "scipy",
+    "scikit-learn",
+    "pydantic>=2",
+    "pyyaml",
+    "httpx",
+    "tenacity",
+]
+
+[project.optional-dependencies]
+local = ["torch", "transformers", "accelerate", "bitsandbytes"]  # bitsandbytes: 4-bit strong model on GPU
+plots = ["matplotlib"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["semroute*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

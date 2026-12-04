@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.env
+
+# data and results are regenerated; keep only committed summaries
+/data/
+/results/*
+!/results/summary/
+
