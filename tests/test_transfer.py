@@ -11,7 +11,7 @@ from semroute.config import ExperimentCfg, Target
 from semroute.experiments.runner import run_grid
 from semroute.experiments.transfer import filter_category, run_transfer
 
-# real SemBench ids so categories / tags resolve: 2 factual (1 rare, 1 vague), 2 subjective
+# real SemBench ids so categories / tags resolve: 2 factual (1 rare, 1 grouped), 2 subjective (1 vague)
 FIDS = ["med_acne", "med_skin", "movie_positive", "movie_harsh"]
 
 

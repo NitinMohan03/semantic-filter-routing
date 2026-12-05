@@ -33,10 +33,10 @@ the condition and its labels come from a SemBench label column through a mapping
 | med_acne | The patient's symptoms indicate acne. | 1,200 | 4.2% | factual, rare | sembench (Q4) |
 | med_malaria | The patient's symptoms indicate malaria. | 1,200 | 4.2% | factual, rare | derived |
 | med_migraine | The patient's symptoms indicate a migraine. | 1,200 | 4.2% | factual, rare | derived |
-| med_skin | The patient's symptoms indicate a skin condition. | 1,200 | 20.8% | factual, vague | derived (acne, psoriasis, impetigo, fungal infection, chicken pox) |
-| med_respiratory | The patient's symptoms indicate a respiratory illness. | 1,200 | 12.5% | factual, vague | derived (bronchial asthma, common cold, pneumonia) |
-| med_fever_infection | The patient's symptoms indicate a fever-causing infection such as malaria, dengue or typhoid. | 1,200 | 12.5% | factual | derived (malaria, dengue, typhoid) |
-| med_digestive | The patient's symptoms indicate a digestive disorder. | 1,200 | 16.7% | factual, vague | derived (GERD, peptic ulcer, dimorphic hemorrhoids, jaundice) |
+| med_skin | The patient's symptoms indicate one of these skin diseases: acne, psoriasis, impetigo, a fungal infection or chicken pox. | 1,200 | 20.8% | factual | derived (acne, psoriasis, impetigo, fungal infection, chicken pox) |
+| med_respiratory | The patient's symptoms indicate one of these respiratory illnesses: bronchial asthma, the common cold or pneumonia. | 1,200 | 12.5% | factual | derived (bronchial asthma, common cold, pneumonia) |
+| med_fever_infection | The patient's symptoms indicate one of these fever-causing infections: malaria, dengue or typhoid. | 1,200 | 12.5% | factual | derived (malaria, dengue, typhoid) |
+| med_digestive | The patient's symptoms indicate one of these digestive disorders: gastroesophageal reflux disease, peptic ulcer disease, dimorphic hemorrhoids or jaundice. | 1,200 | 16.7% | factual | derived (GERD, peptic ulcer, dimorphic hemorrhoids, jaundice) |
 
 `movie_enthusiastic` and `movie_harsh` only use reviews whose `originalScore` parses as a
 fraction (e.g. `3.5/4`). Letter grades and missing scores are dropped.
@@ -52,9 +52,11 @@ fraction (e.g. `3.5/4`). Letter grades and missing scores are dropped.
 - **Few subjective filters.** All 4 come from one dataset (movie reviews), so the
   factual↔subjective transfer result in Q3 mixes up dataset and category. Adding ecomm
   (factual) does not fix that. Say so in the report.
-- **Mapping is a judgment call.** The labels for the grouped medical filters depend on the
-  team's disease→group mapping. Example: whether a "drug reaction" counts as a skin condition.
-  These filters test vagueness, but their ground truth is weaker than for the single-disease filters.
+- **Grouped filters name their diseases (D-17).** The labels are the diagnosis, so the
+  condition lists the diseases in each group. An open wording ("a skin condition") made records
+  with skin symptoms but another diagnosis (drug reaction, allergy, dengue rash) count as wrong
+  "yes" answers. Remaining hard cases are records whose text never mentions the group's main
+  symptom (for example chicken pox described only by fever and swollen lymph nodes).
 - **Possibly too easy.** The symptom texts look like the public Symptom2Disease set and are
   templated. Accuracy may be near ceiling, which leaves little room for routing to show gains.
   The pilot will show this.

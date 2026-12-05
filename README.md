@@ -91,7 +91,7 @@ PNG), `results/<name>_labeloracle/` (ablation), `results/<name>/calibration_*.cs
 12 SemBench text filters with human labels ([docs/tasks.md](docs/tasks.md)):
 - movie reviews (subjective): `positive`, `negative`, `enthusiastic`, `harsh`;
 - medical symptoms (factual, rare at 4.2%): `allergy`, `acne`, `malaria`, `migraine`;
-- medical grouped (vaguer): `skin`, `respiratory`, `fever_infection`, `digestive`.
+- medical grouped (each names its diseases, D-17): `skin`, `respiratory`, `fever_infection`, `digestive`.
 
 Caveats: the subjective filters all come from one dataset, so Q3's category split is
 confounded with the dataset; the rare filters have about 30 positives in eval, so their

@@ -203,7 +203,46 @@ duplicate pilot config.
 
 ---
 
+## Phase 7: The first real pilot, and a bug in our own labels (Dec 4–5)
+
+**The Kaggle pilot ran** (3 filters × 100 records, about 7 minutes of collection, $0.005 for
+Jev). The strong-LLM gate said **FAIL**, and the reason surprised me: the free 14B model is
+*worse than Jev*, the cheap model it is supposed to back up.
+
+| Filter | 14B strong LLM | Jev (`jev_prob`) | cheap Qwen 1.5B |
+|---|---|---|---|
+| movie_positive (balanced accuracy) | 0.869 | 0.924 | 0.795 |
+| med_skin (balanced accuracy) | 0.825 | 0.831 | 0.783 |
+
+A router only helps if the strong model is better than the cheap one, so this matters. On the
+good side, Jev was the best-calibrated scorer (ECE 0.075 vs 0.177 for the raw cheap model and
+0.097 after we calibrated it), which is exactly what our project is about.
+
+**Then I looked at *why* everyone struggled on `med_skin`.** The filter asked whether "the
+patient's symptoms indicate a skin condition", but a record only counted as a match if the
+diagnosis was one of five diseases. So a patient with "rashes on my back and chest" from a drug
+reaction counted as a *no*, and a chicken pox patient who only mentions a fever counted as a
+*yes*. Of Jev's 17 mistakes on that filter, 14 were records that really do describe skin
+symptoms. The models weren't wrong; our question and our labels disagreed.
+
+**Fix (D-17):** each grouped medical filter now names its diseases ("one of these skin
+diseases: acne, psoriasis, impetigo, a fungal infection or chicken pox"). I re-ran Jev on the
+same 100 records ($0.0018): false positives fell from 14 to 1 and AUC rose from 0.903 to
+0.956. The trade-off is that these filters are no longer "vague", so our vague-filter
+comparison (Q4) now rests on the two movie filters.
+
+**Next:** try two bigger free strong models (Mistral-Small-24B and Qwen2.5-32B) on the same
+pilot. If none clearly beats Jev, the team decides whether to pay for a top model (we costed
+it: about $1 to test, roughly $1–22 for the full run depending on the model).
+
+---
+
 ## Mistakes I made and what I learned
+- **Check that the question matches the label.** Our "skin condition" filter was labelled by
+  diagnosis, so correct answers looked like errors. When every model fails the same records,
+  suspect the labels before the models.
+- **The "strong" model isn't automatically stronger.** A free 14B model lost to the cheap,
+  calibrated one. Measure it before building on it; that's what the pilot is for.
 
 - **Plain accuracy lies on rare classes.** Always look at balanced accuracy and at how many
   positives you actually have before trusting a number.
@@ -232,13 +271,14 @@ duplicate pilot config.
 
 ---
 
-## Where we are now (Dec 3)
+## Where we are now (Dec 5)
 
-- All code for Q1–Q4 is written and tested (110 offline tests). The dry run reproduces
-  identically.
-- Jev is probed, wired in and checked on the laptop pilot.
-- **Next:** run the Kaggle pilot to check the 14B strong LLM (T4.0a), then the full collection
-  (~16k pairs), then the real tables and the write-up.
+- All code for Q1–Q4 is written and tested. The dry run reproduces identically.
+- The Kaggle pilot ran: the 14B strong LLM failed the gate and is weaker than Jev. The grouped
+  medical filters were fixed (D-17).
+- **Next:** pilot the free 24B/32B strong models; then pick the strong model (free or paid, a
+  team decision), run the full collection (~16k pairs, ~1.8 h), then the real tables and the
+  write-up.
 
 ---
 

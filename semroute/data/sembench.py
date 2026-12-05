@@ -117,15 +117,22 @@ FILTERS: dict[str, FilterSpec] = {
                    "factual", "derived", _diagnosis_in("malaria"), ("rare",)),
         FilterSpec("med_migraine", "medical", _MED.format("a migraine"),
                    "factual", "derived", _diagnosis_in("migraine"), ("rare",)),
-        FilterSpec("med_skin", "medical", _MED.format("a skin condition"),
-                   "factual", "derived", _diagnosis_in(*SKIN), ("vague",)),
-        FilterSpec("med_respiratory", "medical", _MED.format("a respiratory illness"),
-                   "factual", "derived", _diagnosis_in(*RESPIRATORY), ("vague",)),
-        FilterSpec("med_fever_infection", "medical",
-                   _MED.format("a fever-causing infection such as malaria, dengue or typhoid"),
+        # Grouped filters name their diseases (D-17): the label is the diagnosis, so an
+        # open wording ("a skin condition") made rashes from a drug reaction or dengue count
+        # as wrong "yes" answers.
+        FilterSpec("med_skin", "medical", _MED.format(
+                       "one of these skin diseases: acne, psoriasis, impetigo, a fungal infection or chicken pox"),
+                   "factual", "derived", _diagnosis_in(*SKIN)),
+        FilterSpec("med_respiratory", "medical", _MED.format(
+                       "one of these respiratory illnesses: bronchial asthma, the common cold or pneumonia"),
+                   "factual", "derived", _diagnosis_in(*RESPIRATORY)),
+        FilterSpec("med_fever_infection", "medical", _MED.format(
+                       "one of these fever-causing infections: malaria, dengue or typhoid"),
                    "factual", "derived", _diagnosis_in(*FEVER_INFECTION)),
-        FilterSpec("med_digestive", "medical", _MED.format("a digestive disorder"),
-                   "factual", "derived", _diagnosis_in(*DIGESTIVE), ("vague",)),
+        FilterSpec("med_digestive", "medical", _MED.format(
+                       "one of these digestive disorders: gastroesophageal reflux disease, "
+                       "peptic ulcer disease, dimorphic hemorrhoids or jaundice"),
+                   "factual", "derived", _diagnosis_in(*DIGESTIVE)),
     ]
 }
 
