@@ -33,10 +33,11 @@ python scripts/reproduce.py configs/dryrun.yaml
 The dry run uses synthetic scorers with known calibration and a mock oracle (human labels
 with 2% flips). Its numbers test the pipeline; they are not findings.
 
-## Real run (free GPU; Jev about $0.30)
-The team does not pay for LLM APIs, except Jev itself (decision D-13). The cheap model and the
-strong LLM are open-weight and run on a free Kaggle or Colab T4 through [notebooks/kaggle_collect.ipynb](notebooks/kaggle_collect.ipynb); step by step
-in [docs/free_compute.md](docs/free_compute.md).
+## Real run (free GPU; about $1 for Jev and Claude Haiku)
+The cheap model runs on a free Kaggle or Colab T4; Jev (D-13) and the Claude Haiku strong LLM
+(D-20) are the only paid calls. Import [notebooks/kaggle_collect.ipynb](notebooks/kaggle_collect.ipynb)
+into Kaggle, attach the `JEV_API_KEY`, `JEV_BASE_URL` and `ANTHROPIC_API_KEY` secrets and run
+all cells; step by step in [docs/free_compute.md](docs/free_compute.md).
 
 | Role | Model |
 |---|---|
