@@ -70,6 +70,8 @@ What it shows, with only 100 records per filter:
   `fixed_apriori` at P* = 0.9 accepts at hi = 0.9, so it would likely miss the precision
   target there. On `movie_positive` the same region is 98% positive. Part of the
   `med_skin` gap may come from our disease → group label mapping (`docs/tasks.md`), not
-  from Jev.
+  from Jev. **Confirmed (D-17):** with the condition naming the five skin diseases, the same
+  100 records gave `jev_prob` AUC 0.956 (was 0.903), balanced accuracy 0.883 (was 0.831),
+  1 false positive (was 14), and every record scored ≥ 0.9 was positive ($0.0018).
 - Full run projection: 16k records × $0.0052 / 300 ≈ $0.28; ~45 min sequential at
   0.17 s per call (4 workers: ~12 min).
