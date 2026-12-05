@@ -23,6 +23,7 @@ dependencies = [
 local = ["torch", "transformers", "accelerate", "bitsandbytes"]  # bitsandbytes: 4-bit strong model on GPU
 plots = ["matplotlib"]
 dev = ["pytest"]
+oracle = ["anthropic>=2"]  # Claude oracle (D-18), paid
 
 [tool.setuptools.packages.find]
 include = ["semroute*"]
