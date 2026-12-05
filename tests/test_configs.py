@@ -41,6 +41,10 @@ def test_pilot_and_full_use_identical_models():
     d = Path(CONFIGS[0]).parent
     p, f = load_config(d / "kaggle_pilot.yaml"), load_config(d / "kaggle_full.yaml")
     assert p.local.model == f.local.model and p.local.revision == f.local.revision
-    assert p.oracle_model_id() == f.oracle_model_id()
-    assert p.strong_local.quantization == f.strong_local.quantization
     assert p.jev.model_id == f.jev.model_id and p.jev.body == f.jev.body
+    # the full run's strong LLM is the piloted Claude Haiku with the same settings (D-20)
+    h = load_config(d / "claude_pilot_haiku.yaml")
+    assert f.strong_provider == h.strong_provider == "anthropic"
+    assert f.anthropic == h.anthropic and f.oracle_model_id() == h.oracle_model_id()
+    assert f.oracle_model_id() in f.pricing, "the paid oracle needs a price for oracle_usd"
+    assert f.oracle_reference_price is None, "a reference price would turn measured $ into modeled"
