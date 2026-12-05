@@ -8,6 +8,7 @@ byte-identical inputs.
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 import urllib.request
 from dataclasses import dataclass
@@ -182,7 +183,10 @@ def _scenario_frame(scenario: Scenario, raw_dir: str) -> pd.DataFrame:
         df = pd.read_csv(d / "Reviews.csv", dtype={"reviewId": str})
         df = df.dropna(subset=["reviewText"])
         df["record_id"] = "rev" + df["reviewId"]
-        df["text"] = df["reviewText"]
+        # 266 of the 2,000 reviews keep HTML entities from the scrape ("&#44;" for a comma,
+        # "&apos;"); one unescape pass clears all of them. Changes every movie prompt, so
+        # cached movie answers from before this fix are not reused.
+        df["text"] = df["reviewText"].map(html.unescape)
         return df
     if scenario == "medical":
         sym = pd.read_csv(d / "text_symptoms_data.csv")
