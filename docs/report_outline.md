@@ -2,8 +2,10 @@
 
 The structure follows the proposal (§1–§6) and maps each section to the generated output that
 feeds it, so the report can be filled in as soon as the real results exist. Everything below
-comes from `python scripts/reproduce.py configs/kaggle_full.yaml`; paths are under
-`results/kaggle_full/`. Dry-run numbers must never appear in the report.
+comes from `python scripts/reproduce.py configs/kaggle_full.yaml`. Main results (human labels
+as the oracle, D-20) are under `results/kaggle_full_labeloracle/`; the Claude Haiku 5.5 oracle
+results are under `results/kaggle_full/`. Paths below name `results/kaggle_full/`; read them in
+the `_labeloracle` folder for the main tables. Dry-run numbers must never appear in the report.
 
 Owners follow the proposal: one main writer per section, another member reviews it.
 
@@ -25,12 +27,14 @@ proposal: the fair comparison is Jev against a cheap model *we* calibrate.
 |---|---|---|
 | Cheap | Qwen2.5-1.5B-Instruct | P(yes) from next-token logits |
 | Cheap, calibrated | same + temperature / Platt / isotonic | fit on calib split only |
-| Jev | `jev-1.14.0` (TypeSafe API): `jev_prob` = `noul` P(yes); `jev_conf` = `choice` confidence (a margin, 2·P − 1) mapped to P(match) | `docs/jev_api.md`, D-13; the one paid component |
-| Strong (oracle) | Qwen2.5-14B-Instruct, 4-bit | or the alternate, if the pilot gate failed |
+| Jev | `jev-1.14.0` (TypeSafe API): `jev_prob` = `noul` P(yes); `jev_conf` = `choice` confidence (a margin, 2·P − 1) mapped to P(match) | `docs/jev_api.md`, D-13; paid (Claude Haiku, the realistic oracle, is the other paid part, D-20) |
+| Strong (oracle) | Main: human labels. Realistic: Claude Haiku 5.5, thinking off | D-20; pilots of 14B, Mistral-24B, Haiku 5.5, Sonnet 5.5 in D-11/D-18 |
 
-**Must state (D-4, D-5):** the proposal planned a "top-tier" strong LLM; we used an open 14B
-model because the budget was $0. Give the pilot gate result (`oracle_report.py` output) and
-the perfect-oracle ablation (§5.5) as the bound on its effect. Pinned revisions: D-12.
+**Must state (D-18, D-20):** the proposal planned a "top-tier" strong LLM. We piloted open 14B
+and 24B models and Claude Haiku 5.5 and Sonnet 5.5; none was significantly better than Jev
+against the human labels, partly because the movie labels judge the whole review while the
+text is a one-line quote. So the main results use the human labels as the oracle and Haiku
+is the realistic comparison. Give the pilot table and that reason. Pinned revisions: D-12.
 
 ### 3.2 Router and threshold selection
 Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_global`,
@@ -93,7 +97,7 @@ Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_gl
 
 ## 6. Discussion and limitations
 Checklist; each item must appear:
-- [ ] Open 14B oracle instead of a top-tier model (D-4, D-5) and what the ablation shows.
+- [ ] Human labels as the main oracle, Haiku as the realistic one (D-18, D-20), and why no strong model beat Jev.
 - [ ] Adaptive selector's guarantee is approximate.
 - [ ] Category/dataset confound in Q3.
 - [ ] Wide intervals on the rare filters.

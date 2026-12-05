@@ -41,7 +41,7 @@ in [docs/free_compute.md](docs/free_compute.md).
 | Role | Model |
 |---|---|
 | Cheap model | `Qwen/Qwen2.5-1.5B-Instruct`, P(yes) from next-token logits |
-| Strong LLM (oracle) | `Qwen/Qwen2.5-14B-Instruct`, 4-bit; alternate `Mistral-Small-24B-Instruct-2501` |
+| Strong LLM (oracle) | Main results: the human labels (a perfect oracle). Realistic oracle: Claude Haiku 5.5 (`claude-haiku-5-5`, paid, D-20) |
 | Jev | `jev-1.14.0` on the TypeSafe API: `jev_prob` (yes/no probability), `jev_conf` (choice confidence); [docs/jev_api.md](docs/jev_api.md) |
 
 1. **Pilot** (`configs/kaggle_pilot.yaml`, 3 filters × 100 records). `oracle_report.py` prints
@@ -51,9 +51,10 @@ in [docs/free_compute.md](docs/free_compute.md).
    `reproduce.py --skip-collect` builds every table from the cache.
 3. Download `outputs.zip` and unzip it into the repo. Everything after that runs offline.
 
-The strong LLM is an open 14B model, not the "top-tier model" in the proposal, because of the
-$0 budget. The perfect-oracle ablation (human labels as the oracle) bounds the effect, and the
-report states the deviation.
+No strong model we piloted (open 14B and 24B models, Claude Haiku 5.5 and Sonnet 5.5) beat Jev
+against the human labels (decisions D-18, D-20). The main results therefore use the human labels
+as the strong LLM, and Claude Haiku 5.5 gives the realistic comparison. The report states this
+deviation from the proposal's "top-tier model".
 
 ## Pipeline
 "Score once, route offline": every model sees every record once, responses are cached in
@@ -144,8 +145,9 @@ Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §
   plain words.
 - New knobs go in `semroute/config.py` with defaults that keep existing configs working; keep
   `configs/dryrun.yaml` runnable.
-- Before running anything that calls a model, state its cost (calls and $). The only paid
-  component is Jev (D-13, D-15); scope is frozen (D-16).
+- Before running anything that calls a model, state its cost (calls and $). The paid
+  components are Jev (D-13, D-15) and the Claude Haiku strong LLM (D-18, D-20); scope is
+  otherwise frozen (D-16).
 - Judge model quality by balanced accuracy, not accuracy or F1: "always no" is 95.8% accurate on
   the 4.2% filters.
 
