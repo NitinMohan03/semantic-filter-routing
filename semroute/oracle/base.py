@@ -3,6 +3,7 @@
 Providers:
   `local`     open-weight model via HF transformers (semroute/oracle/local.py); $0, the default
               for real runs (free Kaggle/Colab GPU, see docs/free_compute.md)
+  `anthropic` Claude via the Messages API (semroute/oracle/anthropic.py); paid (D-18)
   `mock`      returns the human label, for tests and dry runs
 """
 
@@ -69,4 +70,8 @@ def make_oracle(cfg, cache=None, ledger=None) -> StrongLLM:
         from semroute.oracle.local import LocalLLMOracle
 
         return LocalLLMOracle(cfg.strong_local, cache=cache, ledger=ledger)
+    if cfg.strong_provider == "anthropic":
+        from semroute.oracle.anthropic import AnthropicOracle
+
+        return AnthropicOracle(cfg.anthropic, cache=cache, ledger=ledger)
     raise NotImplementedError(f"strong_provider={cfg.strong_provider!r} is not implemented")

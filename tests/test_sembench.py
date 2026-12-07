@@ -14,7 +14,7 @@ def raw(tmp_path):
         "id": ["m1"] * 5,
         "reviewId": ["1", "2", "3", "4", "5"],
         "originalScore": ["4/5", "1/4", "B+", None, "3/5"],
-        "reviewText": ["great", "awful", "fine", "ok", "decent"],
+        "reviewText": ["great", "awful", "fine&#44; I guess&#46;", "ok", "It&apos;s &quot;decent&quot;"],
         "scoreSentiment": ["POSITIVE", "NEGATIVE", "POSITIVE", "POSITIVE", "NEGATIVE"],
     }).to_csv(tmp_path / "Reviews.csv", index=False)
     pd.DataFrame({
@@ -45,6 +45,12 @@ def test_movie_sentiment_labels(raw):
     neg = load_task("movie_negative", raw)
     assert all(a.label != b.label for a, b in zip(t.records, neg.records))
     assert t.query.category == "subjective"
+
+
+def test_movie_text_html_entities_unescaped(raw):
+    text = {r.id: r.text for r in load_task("movie_positive", raw).records}
+    assert text["rev3"] == "fine, I guess."
+    assert text["rev5"] == 'It\'s "decent"'
 
 
 def test_score_filters_drop_unparseable(raw):

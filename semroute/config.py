@@ -137,6 +137,37 @@ class MockOracleCfg(BaseModel):
     seed: int = 0
 
 
+class AnthropicOracleCfg(BaseModel):
+    """Claude as the strong LLM (semroute/oracle/anthropic.py), paid, D-18.
+
+    Credentials come from the environment (ANTHROPIC_API_KEY in .env, or an
+    `ant auth login` profile); nothing secret goes in the config file.
+    """
+
+    model: str = "claude-sonnet-5-5"
+    # "disabled" works on Haiku 5.5; Sonnet 5.5 rejects it and uses "between_tools" to turn
+    # thinking off. Both need effort "high" or below. "adaptive" lets the model think.
+    thinking: Literal["adaptive", "disabled", "between_tools"] = "adaptive"
+    effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+    max_tokens: int = 1024
+    fallbacks: bool = True       # server-side refusal fallback ("default" routing); not on Haiku
+    max_workers: int = 8         # concurrent requests
+    max_retries: int = 5         # SDK retries on 408/409/429/5xx + connection errors
+    timeout_s: float = 120.0
+
+    @model_validator(mode="after")
+    def _check(self) -> "AnthropicOracleCfg":
+        if self.thinking != "adaptive" and self.effort in ("xhigh", "max"):
+            raise ValueError(f"thinking={self.thinking!r} needs effort 'high' or below")
+        if self.thinking == "between_tools" and not self.model.startswith("claude-sonnet-5-5"):
+            raise ValueError("thinking='between_tools' is accepted only by claude-sonnet-5-5")
+        if self.thinking == "disabled" and self.model.startswith("claude-sonnet-5-5"):
+            raise ValueError("claude-sonnet-5-5 rejects thinking='disabled'; use 'between_tools'")
+        if self.fallbacks and "haiku" in self.model:
+            raise ValueError("Haiku has no server-side refusal fallback; set fallbacks: false")
+        return self
+
+
 class CalibrationCfg(BaseModel):
     bases: list[str] = Field(default_factory=lambda: ["cheap_raw"])
     methods: list[CalibMethod] = Field(default_factory=lambda: ["temp", "platt", "iso"])
@@ -172,10 +203,11 @@ class ExperimentCfg(BaseModel):
 
     jev: JevCfg = JevCfg()
     local: LocalLLMCfg = LocalLLMCfg()
-    # Strong LLM ("oracle"). `local` = open-weight model on a free GPU (real runs, $0);
-    # `mock` = human labels (tests and dry runs).
-    strong_provider: Literal["local", "mock"] = "mock"
+    # Strong LLM ("oracle"). `local` = open-weight model on a free GPU ($0);
+    # `anthropic` = Claude (paid, D-18); `mock` = human labels (tests and dry runs).
+    strong_provider: Literal["local", "anthropic", "mock"] = "mock"
     strong_local: LocalLLMCfg = Field(default_factory=_strong_local_default)
+    anthropic: AnthropicOracleCfg = AnthropicOracleCfg()
     mock_oracle: MockOracleCfg = MockOracleCfg()
     # "human_labels" replaces the collected oracle answers with the human labels at routing
     # time: a perfect-oracle ablation on the same cached scores (no extra model calls).
@@ -204,6 +236,8 @@ class ExperimentCfg(BaseModel):
         """Model id the oracle logs under in the cache and ledger."""
         if self.strong_provider == "local":
             return f"local:{self.strong_local.model}@{self.strong_local.revision}"
+        if self.strong_provider == "anthropic":
+            return self.anthropic.model
         return "mock"
 
 

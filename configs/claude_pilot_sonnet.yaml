@@ -1,0 +1,41 @@
+# Paid Claude oracle pilot (D-18), run on a laptop (no GPU): the kaggle_pilot records
+# (3 filters x 100) judged by claude-sonnet-5-5, with Jev as the cheap scorer to beat.
+# between_tools is how Sonnet 5.5 turns thinking off.
+# Paid: 300 Claude calls x ~450 input + ~10 output tokens, about $0.30; Jev ~$0.005 (cached
+# after the first Claude pilot). Needs ANTHROPIC_API_KEY, JEV_API_KEY, JEV_BASE_URL in .env.
+#   python scripts/collect_scores.py configs/claude_pilot_sonnet.yaml
+#   python scripts/oracle_report.py  configs/claude_pilot_sonnet.yaml --cheap jev_prob
+name: claude_pilot_sonnet
+filters: [movie_positive, med_skin, med_allergy]
+max_records_per_filter: 100
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [jev_prob, jev_conf]
+calibration:
+  bases: []
+  methods: []
+scorers: [jev_prob, jev_conf]
+selectors: [fixed_apriori, sample]
+baselines: [oracle_all, cheap_only]
+targets:
+  - {precision: 0.9, recall: 0.9}
+sample_sizes: [20]
+n_seeds: 2
+
+jev:
+  model_id: jev-1.14.0
+  max_workers: 4
+
+strong_provider: anthropic
+anthropic:
+  model: claude-sonnet-5-5
+  thinking: between_tools
+  effort: low
+  fallbacks: true
+  max_workers: 8
+
+# Prices checked 2026-12-05 (Claude API list price; verify before reporting). Measured
+# ledger tokens x these prices -> oracle_usd ("measured") and cheap_usd for Jev.
+pricing:
+  claude-sonnet-5-5: {input_per_m: 2.00, output_per_m: 10.00}
+  jev-1.14.0: {input_per_m: 0.042, output_per_m: 0.0}

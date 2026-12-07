@@ -231,9 +231,84 @@ same 100 records ($0.0018): false positives fell from 14 to 1 and AUC rose from 
 0.956. The trade-off is that these filters are no longer "vague", so our vague-filter
 comparison (Q4) now rests on the two movie filters.
 
-**Next:** try two bigger free strong models (Mistral-Small-24B and Qwen2.5-32B) on the same
-pilot. If none clearly beats Jev, the team decides whether to pay for a top model (we costed
-it: about $1 to test, roughly $1–22 for the full run depending on the model).
+**Then I tried bigger free models.** With the fixed labels I re-ran the pilot with the 14B and
+with Mistral-Small-24B (Qwen2.5-32B never finished loading on the free GPU). Neither helped:
+
+| Model (balanced accuracy) | movie_positive | med_skin | med_allergy |
+|---|---|---|---|
+| Qwen2.5-14B (strong) | 0.869 | 0.806 | 0.965 |
+| Mistral-Small-24B (strong) | 0.860 | 0.778 | 0.864 |
+| Jev (`jev_prob`) | 0.924 | 0.849 | 0.965 |
+| Qwen2.5-1.5B (cheap) | 0.795 | 0.722 | 0.889 |
+
+A bigger free model was not automatically a better judge; Jev still won.
+
+---
+
+## Phase 8: Paying a little for a real strong model (Dec 5)
+
+**Decision (D-18):** pilot Claude as the strong LLM. This is the first paid piece besides Jev,
+so it overrides part of our scope freeze, and I logged that openly. The plan is cheap on
+purpose: the same 300 pilot records go to Claude Haiku 5.5 (about $0.02) and Claude Sonnet 5.5
+(about $0.30), and each must beat Jev under the same gate rule. If one passes, the full run
+uses the cheapest one that passes (about $1 with Haiku). If neither passes, our backup is to
+use the human labels as a perfect strong model, which we already have as an ablation.
+
+How I set it up so the numbers stay trustworthy:
+- **Same prompt as every other model**, and the answer comes back as a fixed JSON shape
+  (`{"match": true/false}`), so there is no guessing from free text.
+- **Thinking turned off** to keep each answer to a few tokens. The two models switch it off
+  differently, and the config refuses settings a model would reject.
+- **Refusals and cut-off answers are flagged, never guessed**, same as for the local model.
+- **Everything is cached and every call's tokens go to the ledger**, so the strong-model cost
+  in our tables is the real measured cost, and rerunning costs nothing.
+
+**Result: both Claude models failed too.** (First run stopped with "credit balance too low";
+the key worked, the account just had $0. After adding credits it ran in under a minute.)
+
+| Model (balanced accuracy) | movie_positive | med_skin | med_allergy | Cost for 300 calls |
+|---|---|---|---|---|
+| Claude Haiku 5.5 | 0.898 | 0.861 | 0.955 | $0.012 |
+| Claude Sonnet 5.5 | 0.905 | 0.827 | 0.975 | $0.232 |
+| Jev (`jev_prob`) | 0.924 | 0.883 | 0.965 | (cheap scorer) |
+
+No refusals, about 352 input and 7 output tokens per call. Even Sonnet is not better than Jev
+here. **So I checked the labels again**, like after Phase 7: on `movie_positive`, 6 of Sonnet's
+12 "mistakes" are reviews where Haiku, Sonnet *and* Jev all agree with each other and disagree
+with the human label (3 such records on `med_skin`, 3 on `med_allergy`). That looks like a
+ceiling from the labels themselves: if about 6% of labels are debatable, no model can score far
+above ~0.93 against them, so a gate that needs the strong model to beat Jev's 0.924 by 0.05 can
+never pass. The open question for the team is what we use as the strong model now.
+
+**Why does Jev "win"? Three things, none of them "Jev is a smarter model":**
+1. **It's mostly noise.** A paired test on the same 100 records (McNemar) gives p = 0.12 to
+   1.00 for every Claude-vs-Jev comparison. On `movie_positive` Jev is right on 6 records
+   where Claude is wrong, and Claude on 1–2 the other way. That is a tie at this sample size.
+2. **The movie label isn't about the text we show.** The label is the critic's whole verdict
+   (Rotten Tomatoes fresh/rotten), but the record is a one-sentence pull quote. Quotes like
+   "an enormous step forward, but there are some growing pains" or "just fine" are labelled
+   fresh. Claude reads them strictly and says "not positive"; Jev gives them 0.5–0.8 and the 0.5
+   cut-off says yes, which is right 70% of the time because 70% of reviews are fresh.
+3. **Even where Jev is unsure, its score is still informative.** On records with
+   `jev_prob` between 0.2 and 0.8 (the ones a router would send to the strong model), Jev's own
+   0.5 cut-off is right 81% of the time on `movie_positive`, Haiku 71%, Sonnet 68%. That is the
+   number that really matters for routing, and it says sending those records to Claude would
+   make the movie results *worse* against these labels.
+
+Also spotted: the movie text still had HTML entities (`&#44;` for a comma, `&apos;`), in 266
+of the 2,000 reviews. Every model saw the same text, so the comparison was fair, but it read
+badly. **Fixed (D-19):** the loader now unescapes the text; one pass clears every entity, and
+the medical texts had none. It changes 21 of the 100 pilot movie prompts, so I re-scored them
+(about $0.02). The numbers in this phase are the re-scored ones: Haiku and Sonnet swapped
+places on `movie_positive` (0.898 and 0.905), nothing else moved, and the conclusion holds.
+
+**Decision (D-20): the human labels are the main strong model, and Claude Haiku 5.5 is the
+realistic one.** Since no model beats Jev against these labels, I can't honestly call any of
+them "the strong LLM that fixes Jev's mistakes". Using the labels as a perfect strong model asks
+the clean question our project is about: how many expensive calls does Jev's calibration save
+when the expensive answer is right? Haiku then shows what happens with a real, imperfect paid
+model. I picked Haiku over Sonnet because they scored the same in the pilot and Haiku costs
+about 1/20 as much: roughly $0.65 for the full run, plus $0.30 for Jev.
 
 ---
 
@@ -243,6 +318,9 @@ it: about $1 to test, roughly $1–22 for the full run depending on the model).
   suspect the labels before the models.
 - **The "strong" model isn't automatically stronger.** A free 14B model lost to the cheap,
   calibrated one. Measure it before building on it; that's what the pilot is for.
+- **A gate can be impossible to pass.** When the labels themselves are debatable on a few
+  percent of records, "beat a 0.92 model by 0.05" asks for more than the labels allow. Check the
+  ceiling (records where every model agrees against the label) before blaming the models.
 
 - **Plain accuracy lies on rare classes.** Always look at balanced accuracy and at how many
   positives you actually have before trusting a number.
@@ -274,11 +352,14 @@ it: about $1 to test, roughly $1–22 for the full run depending on the model).
 ## Where we are now (Dec 5)
 
 - All code for Q1–Q4 is written and tested. The dry run reproduces identically.
-- The Kaggle pilot ran: the 14B strong LLM failed the gate and is weaker than Jev. The grouped
-  medical filters were fixed (D-17).
-- **Next:** pilot the free 24B/32B strong models; then pick the strong model (free or paid, a
-  team decision), run the full collection (~16k pairs, ~1.8 h), then the real tables and the
-  write-up.
+- The Kaggle pilot ran: the free 14B and 24B strong LLMs both failed the gate and are weaker
+  than Jev. The grouped medical filters were fixed (D-17).
+- The Claude pilot ran (D-18, $0.26 total): Haiku 5.5 and Sonnet 5.5 also fail the gate and
+  don't beat Jev; part of the gap looks like label noise.
+- Strong model decided (D-20): human labels for the main results, Claude Haiku 5.5 as the
+  realistic comparison. The full-run config and the Kaggle notebook use Haiku.
+- **Next:** add the `ANTHROPIC_API_KEY` secret on Kaggle, run the full collection (~16k pairs,
+  about $1 in total), then the real tables and the write-up.
 
 ---
 
