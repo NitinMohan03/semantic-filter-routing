@@ -1,0 +1,62 @@
+# Combined analysis, no model calls (T5.5, D-21): the 12 SemBench filters plus the 4 GoEmotions
+# filters, so Q3 has subjective filters from two datasets. Every answer comes from the caches of
+# the kaggle_full and kaggle_emotions runs:
+#   python scripts/reproduce.py configs/full16.yaml        (collects with --offline first)
+name: full16
+filters: [movie_positive, movie_negative, movie_enthusiastic, movie_harsh, med_allergy, med_acne, med_malaria, med_migraine, med_skin, med_respiratory, med_fever_infection, med_digestive, emo_gratitude, emo_admiration, emo_anger, emo_disappointment]
+max_records_per_filter: null
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [jev_prob, jev_conf, cheap_raw]
+calibration:
+  bases: [cheap_raw]
+  methods: [temp, platt, iso]
+scorers: [jev_prob, jev_conf, cheap_raw, cheap_raw_temp]
+selectors: [fixed_apriori, fixed_global, sample, adaptive]
+baselines: [oracle_all, cheap_only, random]
+targets:
+  - {precision: 0.8, recall: 0.8}
+  - {precision: 0.9, recall: 0.9}
+  - {precision: 0.95, recall: 0.9}
+  - {precision: 0.9, recall: 0.95}
+sample_sizes: [50, 100, 200, 500]
+n_seeds: 10
+
+local:
+  # Hugging Face commit SHAs pinned 2026-12-02 (T4.0b, D-12): changing them changes the cache key
+  model: Qwen/Qwen2.5-1.5B-Instruct
+  revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+  batch_size: 16
+
+# Realistic strong LLM (D-20): Claude Haiku 5.5, thinking off, same settings as the pilot
+# (configs/claude_pilot_haiku.yaml), so a cache that holds the pilot answers reuses them. The free 14B
+# and 24B models and Claude Sonnet 5.5 were piloted and were no better (D-18).
+strong_provider: anthropic
+anthropic:
+  model: claude-haiku-5-5
+  thinking: disabled
+  effort: low
+  fallbacks: false            # Haiku has no server-side refusal fallback
+  max_workers: 8
+
+# Jev (TypeSafe AI), probed 2026-12-02 (docs/jev_api.md, D-13). The request/response
+# mapping is the JevCfg default: one call asks a `noul` (-> jev_prob) and a yes/no
+# `choice` question (-> jev_conf). Needs JEV_API_KEY and JEV_BASE_URL in .env (local) or
+# as Kaggle/Colab secrets (notebook). Paid: ~$0.042 per 1M input tokens, output free.
+jev:
+  model_id: jev-1.14.0       # pinned version; also the "model" in the request body
+  max_workers: 4
+
+# Jev is billed per input token (output free): TypeSafe price checked 2026-12-02, verify
+# before reporting. Measured tokens x this price -> cheap_usd for the Jev scorers.
+# Claude list price checked 2026-12-05 (verify before reporting). Measured ledger tokens x
+# these prices -> oracle_usd ("measured") and cheap_usd for Jev.
+pricing:
+  claude-haiku-5-5: {input_per_m: 0.10, output_per_m: 0.50}
+  jev-1.14.0: {input_per_m: 0.042, output_per_m: 0.0}
+
+# The local cheap model also costs $0; for a fair total-$ comparison with Jev it is priced
+# at a hosted reference price x measured tokens ("modeled").
+# UNVERIFIED placeholder: $0.02 per 1M for Qwen2.5-1.5B-Instruct. Set it from a real host
+# listing before reporting any dollar figure; call counts (Q1) do not depend on it.
+cheap_reference_price: {input_per_m: 0.02, output_per_m: 0.02}

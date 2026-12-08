@@ -68,7 +68,28 @@ fraction (e.g. `3.5/4`). Letter grades and missing scores are dropped.
 - medical: 1,200 × 8 = 9,600 pairs
 - **Total ≈ 16k pairs per model.** The pilot (`configs/kaggle_pilot.yaml`, 100 records on 3 filters) times this before the full run.
 
-## Optional later: ecomm
-Add it only if the pilot shows medical and movie are too easy or too few. It needs the
-Kaggle "fashion product images" dataset. The text-only columns give many factual filters
-with exact labels (brand, article type, season, usage).
+## Extension: GoEmotions (T5.5, D-21)
+Source: [google-research/goemotions](https://github.com/google-research/google-research/tree/7951440944924ac61b6e2f9a2a3c715834005c40/goemotions)
+(Demszky et al., ACL 2020), commit `7951440`, Apache-2.0. Not part of SemBench.
+
+- **Records:** 2,000 comments sampled with seed 0 from the 5,427-comment test split
+  (`test.tsv`, checksum-verified). Comments are short (about 68 characters); 14% contain the
+  dataset's `[NAME]` placeholder, kept as is.
+- **Labels:** the emotions that at least 2 of 3 raters agreed on (the released test split);
+  15% of comments have more than one. Rater agreement on emotions is low, so labels are noisy.
+- **Filters (all subjective):**
+
+| Filter | Positives / 2,000 | Tags |
+|---|---|---|
+| `emo_gratitude` | 136 (6.8%) | |
+| `emo_admiration` | 193 (9.7%) | |
+| `emo_anger` | 71 (3.5%) | rare |
+| `emo_disappointment` | 56 (2.8%) | rare, vague |
+
+- **Why:** a second subjective dataset, so Q3's category split is no longer the same as the
+  movie/medical split. Rare and vague emotions add Q4 cases.
+- **Size:** 4 × 2,000 = 8,000 pairs per model (`configs/kaggle_emotions.yaml`).
+
+SemBench's ecomm scenario was the other candidate. It was not used: its filters are factual
+(no help with the confound), it needs a Kaggle account download, and its labels are written in
+the product name.

@@ -312,6 +312,59 @@ about 1/20 as much: roughly $0.65 for the full run, plus $0.30 for Jev.
 
 ---
 
+## Phase 9: The full run, and a second dataset (Dec 6–7)
+
+**The full run worked.** I ran the Kaggle notebook with Save & Run All: 16,062 (filter, record)
+pairs for each model, Claude refused none, and the whole thing cost **$0.90** ($0.62 Haiku,
+$0.28 Jev). The cheap Qwen model was free on the T4.
+
+Main result (human labels as the strong model, D-20; target precision = recall = 0.9; 12
+filters, 10 seeds). The fair question is how many expensive calls each cheap model needs to
+*meet* the target, not how many it skips:
+
+| Cheap model | Cheapest setup that meets the target on every filter | Strong-LLM calls needed |
+|---|---|---|
+| Jev (`jev_prob`) | fixed thresholds (hi = 0.9, lo = 0.1), no labels | 43% |
+| Qwen 1.5B | thresholds from the other filters | 100% (no savings) |
+| Qwen 1.5B, calibrated by us | none on all 12 (best 11/12) | over 100% (calibration labels cost calls too) |
+
+So the project's claim holds: with Jev in front, the router needs about 57% fewer strong-LLM
+calls at the same quality, with no tuning. At first I put "calls skipped" in a table on its own
+and Qwen's fixed thresholds looked better (82% skipped), but they missed the target on every
+filter. Skipping calls only counts if the target is still met.
+
+With Claude Haiku as the strong model, nothing meets 0.9, not even sending every record to
+Haiku: Haiku alone has F1 0.69 and Jev alone 0.71. A cheap Claude model is not a strong enough
+oracle for these labels, which backs D-20.
+
+**Reproducibility (T6.2).** I unzipped the Kaggle outputs into a scratch folder first, because
+my local cache and ledger already held the pilots and unzipping straight into the repo would
+have overwritten them. I merged the rows instead. Then `reproduce.py --verify` rebuilt every
+table on my laptop: every routing decision matches Kaggle. Only the dollar columns moved, by
+0.006%, because the local ledger also has the 300 pilot Haiku calls in its average price.
+
+**Decision (D-21): add GoEmotions as a second dataset.** All four subjective SemBench filters
+are movie reviews, so our Q3 "factual vs subjective" result was really "medical vs movie". I
+added four filters from GoEmotions (Reddit comments with emotion labels from human raters):
+gratitude, admiration, anger and disappointment, on 2,000 comments. Anger (3.5%) and
+disappointment (2.8%) are rare, and disappointment is vague, so they also help Q4. I chose it
+over SemBench's ecomm data because ecomm is factual (it wouldn't fix the confound) and its
+labels are basically written in the product name.
+
+Laptop pilot (4 filters × 300 comments, $0.06), balanced accuracy against the rater labels:
+
+| Filter | Jev | Claude Haiku |
+|---|---|---|
+| gratitude | 0.863 | 0.855 |
+| admiration | 0.830 | 0.730 |
+| anger (7 positives) | 0.756 | 0.719 |
+| disappointment (7 positives) | 0.768 | 0.548 |
+
+Same story as SemBench: Haiku is no better than Jev. Jev says "yes" too often on anger and
+disappointment (yes-bias about +0.18), so those should show up as failure cases in Q4.
+
+---
+
 ## Mistakes I made and what I learned
 - **Check that the question matches the label.** Our "skin condition" filter was labelled by
   diagnosis, so correct answers looked like errors. When every model fails the same records,
@@ -344,22 +397,26 @@ about 1/20 as much: roughly $0.65 for the full run, plus $0.30 for Jev.
   wasn't. A $0.0001 probe saved us from a wrong scorer.
 - **Count every cost, not just the expensive one.** Leaving out the cheap scorer's cost made the
   comparison unfair to the baseline.
+- **A number without its condition can mislead.** I first showed "calls skipped" on its own,
+  and the cheap baseline looked better than Jev. It only skipped calls by giving wrong answers.
+  Compare cost at a quality target, never cost alone.
+- **Don't unzip results over local data.** The Kaggle `outputs.zip` would have replaced the
+  local cache and ledger, losing the pilot answers. Unzip somewhere else first, then merge.
 - **Practical GPU notes:** the 14B model downloads ~30 GB of weights before 4-bit
   quantization, and a free T4 has no bfloat16, so it runs in float16.
 
 ---
 
-## Where we are now (Dec 5)
+## Where we are now (Dec 7)
 
-- All code for Q1–Q4 is written and tested. The dry run reproduces identically.
-- The Kaggle pilot ran: the free 14B and 24B strong LLMs both failed the gate and are weaker
-  than Jev. The grouped medical filters were fixed (D-17).
-- The Claude pilot ran (D-18, $0.26 total): Haiku 5.5 and Sonnet 5.5 also fail the gate and
-  don't beat Jev; part of the gap looks like label noise.
-- Strong model decided (D-20): human labels for the main results, Claude Haiku 5.5 as the
-  realistic comparison. The full-run config and the Kaggle notebook use Haiku.
-- **Next:** add the `ANTHROPIC_API_KEY` secret on Kaggle, run the full collection (~16k pairs,
-  about $1 in total), then the real tables and the write-up.
+- The full SemBench run is done ($0.90) and reproduces on a laptop. Main result: Jev with
+  fixed thresholds needs about 43% of the strong-LLM calls to meet P = R = 0.9 on all 12
+  filters; the other cheap model needs all of them.
+- Strong model (D-20): human labels for the main results, Claude Haiku 5.5 as the realistic
+  comparison. Haiku turned out no better than Jev alone.
+- GoEmotions added (D-21): loader, configs and tests are done and the laptop pilot ran ($0.06).
+- **Next:** run `configs/kaggle_emotions.yaml` on Kaggle (about $0.45), merge its cache, build
+  the 16-filter tables with `configs/full16.yaml`, add a label-oracle report, then the write-up.
 
 ---
 

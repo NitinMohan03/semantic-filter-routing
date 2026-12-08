@@ -11,7 +11,7 @@ from semroute.config import load_config
 
 CONFIGS = sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml"))
 SHA = re.compile(r"^[0-9a-f]{40}$")
-REAL = ["kaggle_pilot.yaml", "kaggle_full.yaml"]
+REAL = ["kaggle_pilot.yaml", "kaggle_full.yaml", "kaggle_emotions.yaml", "full16.yaml"]
 
 
 @pytest.mark.parametrize("path", CONFIGS, ids=lambda p: p.name)
@@ -48,3 +48,16 @@ def test_pilot_and_full_use_identical_models():
     assert f.anthropic == h.anthropic and f.oracle_model_id() == h.oracle_model_id()
     assert f.oracle_model_id() in f.pricing, "the paid oracle needs a price for oracle_usd"
     assert f.oracle_reference_price is None, "a reference price would turn measured $ into modeled"
+
+
+@pytest.mark.parametrize("name", ["kaggle_emotions.yaml", "full16.yaml"])
+def test_emotion_configs_match_full_run(name):
+    """Same models, settings and grid as kaggle_full (T5.5, D-21): only name and filters differ,
+    so the 12 SemBench filters in full16 reuse the kaggle_full answers from the cache."""
+    from semroute.data.sembench import CORE_FILTERS, EMOTION_FILTERS
+    d = Path(CONFIGS[0]).parent
+    f, e = load_config(d / "kaggle_full.yaml"), load_config(d / name)
+    drop = {"name", "filters"}
+    assert e.model_dump(exclude=drop) == f.model_dump(exclude=drop)
+    want = EMOTION_FILTERS if name == "kaggle_emotions.yaml" else CORE_FILTERS + EMOTION_FILTERS
+    assert e.filters == want

@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from semroute.data import sembench
-from semroute.data.sembench import FILTERS, _fraction_score, load_task, load_tasks
+from semroute.data.sembench import (CORE_FILTERS, EMOTION_FILTERS, FILTERS, _fraction_score,
+                                    load_task, load_tasks)
 
 
 @pytest.fixture
@@ -26,6 +27,14 @@ def raw(tmp_path):
         "patient_id": [10, 11, 12, 13, 99],
         "text_diagnosis": ["psoriasis", "allergy", "malaria", "acne", "none"],
     }).to_csv(tmp_path / "patient_data_with_labels.csv", index=False)
+    # GoEmotions: no header; text, label ids (index into emotions.txt), comment id
+    (tmp_path / "goemotions_emotions.txt").write_text(
+        "admiration\nanger\ndisappointment\ngratitude\nneutral\n", encoding="utf-8")
+    (tmp_path / "goemotions_test.tsv").write_text(
+        'Thanks so much, [NAME]!\t3\tc1\n'
+        'This is "fine" I guess\t2,1\tc2\n'
+        'What a legend\t0\tc3\n'
+        'NA\t4\tc4\n', encoding="utf-8")
     sembench._scenario_frame.cache_clear()
     yield tmp_path
     sembench._scenario_frame.cache_clear()
@@ -75,8 +84,27 @@ def test_max_records_is_seeded(raw):
     assert a == b and len(a) == 2
 
 
+def test_emotion_labels(raw):
+    t = load_task("emo_anger", raw)
+    assert {r.id: r.label for r in t.records} == {
+        "goe_c1": False, "goe_c2": True, "goe_c3": False, "goe_c4": False}
+    text = {r.id: r.text for r in t.records}
+    assert text["goe_c2"] == 'This is "fine" I guess'  # quotes kept as text
+    assert text["goe_c4"] == "NA"                        # not read as a missing value
+    assert {r.id for r in load_task("emo_disappointment", raw).records if r.label} == {"goe_c2"}
+    assert {r.id for r in load_task("emo_gratitude", raw).records if r.label} == {"goe_c1"}
+    assert {r.id for r in load_task("emo_admiration", raw).records if r.label} == {"goe_c3"}
+    assert t.query.category == "subjective" and t.query.meta["origin"] == "goemotions"
+
+
+def test_default_filter_set_is_sembench_only(raw):
+    # configs with `filters: []` (kaggle_full, dryrun) must keep scoring the same 12 filters
+    assert [t.query.id for t in load_tasks(raw_dir=raw)] == CORE_FILTERS
+    assert len(CORE_FILTERS) == 12 and len(EMOTION_FILTERS) == 4
+
+
 def test_registry_is_consistent():
-    assert len(FILTERS) == 12
+    assert len(FILTERS) == 16
     for fid, spec in FILTERS.items():
         assert spec.id == fid and spec.condition.endswith(".")
 
@@ -96,3 +124,16 @@ def test_real_data_matches_survey():
     assert tasks["med_allergy"].selectivity == pytest.approx(50 / 1200)
     assert tasks["med_skin"].selectivity == pytest.approx(250 / 1200)
     assert tasks["med_digestive"].selectivity == pytest.approx(200 / 1200)
+
+
+@pytest.mark.skipif(not (REAL / "goemotions_test.tsv").exists(), reason="GoEmotions not downloaded")
+def test_real_emotion_data():
+    sembench.verify(REAL)
+    sembench._scenario_frame.cache_clear()
+    tasks = {t.query.id: t for t in load_tasks(EMOTION_FILTERS, raw_dir=REAL)}
+    ids = [r.id for r in tasks["emo_anger"].records]
+    assert len(ids) == 2000 and len(set(ids)) == 2000
+    assert all([r.id for r in t.records] == ids for t in tasks.values())  # same comments
+    for fid, lo, hi in [("emo_gratitude", 0.05, 0.08), ("emo_admiration", 0.08, 0.11),
+                        ("emo_anger", 0.025, 0.05), ("emo_disappointment", 0.02, 0.04)]:
+        assert lo < tasks[fid].selectivity < hi, fid

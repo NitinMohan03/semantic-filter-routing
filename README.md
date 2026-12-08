@@ -90,14 +90,18 @@ PNG), `results/<name>_labeloracle/` (ablation), `results/<name>/calibration_*.cs
 `reliability/*.png`.
 
 ## Data
-12 SemBench text filters with human labels ([docs/tasks.md](docs/tasks.md)):
+12 SemBench text filters with human labels ([docs/tasks.md](docs/tasks.md)), plus 4 GoEmotions
+filters (decision D-21):
 - movie reviews (subjective): `positive`, `negative`, `enthusiastic`, `harsh`;
 - medical symptoms (factual, rare at 4.2%): `allergy`, `acne`, `malaria`, `migraine`;
-- medical grouped (each names its diseases, D-17): `skin`, `respiratory`, `fever_infection`, `digestive`.
+- medical grouped (each names its diseases, D-17): `skin`, `respiratory`, `fever_infection`, `digestive`;
+- GoEmotions Reddit comments (subjective, 2,000 comments, labels from human raters; not part of
+  SemBench): `emo_gratitude`, `emo_admiration`, `emo_anger` (rare), `emo_disappointment` (rare, vague).
 
-Caveats: the subjective filters all come from one dataset, so Q3's category split is
-confounded with the dataset; the rare filters have about 30 positives in eval, so their
-intervals are wide.
+`filters: []` in a config means the 12 SemBench filters; `configs/full16.yaml` lists all 16.
+Caveats: without GoEmotions, every subjective filter comes from the movie reviews, so Q3's
+category split is confounded with the dataset; the rare filters have about 30 positives in eval,
+so their intervals are wide.
 
 ## Repository layout
 | Path | Contents |
@@ -153,8 +157,8 @@ Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §
   the 4.2% filters.
 
 ## Status
-Code for every milestone is in place and tested on the dry run. Jev is probed and wired in.
-Real results wait on the Kaggle pilot and full collection. Live status:
+The full SemBench run is done (2026-12-06, $0.90) and its tables reproduce offline. The
+GoEmotions run (`configs/kaggle_emotions.yaml`, about $0.45) is next. Live status:
 [docs/PLAN.md](docs/PLAN.md) §3.
 
 ## Team

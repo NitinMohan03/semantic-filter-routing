@@ -30,13 +30,17 @@ What the notebook does:
 - Checks the three secrets and the GPU, and stops with a clear message if one is missing.
 - Clones the repo (branch set in the first cell; falls back to `main`), installs `.[local,plots,oracle,dev]`, downloads SemBench (pinned commit, checksums) and runs the offline tests.
 - Skips the old 14B pilot unless `RUN_14B_PILOT = True` (it only reproduces the D-11 gate result and downloads about 30 GB).
-- Runs the **full collection**, `configs/kaggle_full.yaml` (12 filters, about 16k records; about 1–2 h, about $1), then builds every table from the cache:
+- Runs the collection for `CONFIG` (first cell), then builds every table from the cache:
+  - `configs/kaggle_emotions.yaml` (default): the 4 GoEmotions filters, 8k pairs, about 30 min, about $0.45 (D-21);
+  - `configs/kaggle_full.yaml`: the 12 SemBench filters, about 16k pairs, about 1–2 h, about $0.90 (done 2026-12-06).
   ```
-  python scripts/collect_scores.py configs/kaggle_full.yaml
-  python scripts/oracle_report.py  configs/kaggle_full.yaml   # prints GATE: FAIL; expected (D-20)
-  python scripts/reproduce.py      configs/kaggle_full.yaml --skip-collect   # calibrate, both oracle modes, M4 + M5 reports; no model calls
+  python scripts/collect_scores.py <CONFIG>
+  python scripts/oracle_report.py  <CONFIG>   # prints GATE: FAIL; expected (D-20)
+  python scripts/reproduce.py      <CONFIG> --skip-collect   # calibrate, both oracle modes, M4 + M5 reports; no model calls
   ```
 - Prints the spend per model from the ledger and writes `outputs.zip` (`data/cache.sqlite`, `data/ledger.sqlite`, `data/scores/`, `results/`).
+
+**Merging a run into a local repo that already has a cache:** don't unzip over `data/`, which would replace the local cache and ledger. Unzip somewhere else, add the rows of its `cache.sqlite` (`INSERT OR IGNORE`) and `ledger.sqlite` to the local ones, and copy `data/scores/` and `results/` across. With both the `kaggle_full` and `kaggle_emotions` caches merged, `python scripts/reproduce.py configs/full16.yaml` builds the 16-filter tables offline.
 
 About the gate in `oracle_report.py` (D-11): it uses **balanced accuracy**, not accuracy or F1, because on a 4.2% filter "always no" is 95.8% accurate and on `movie_positive` (74% positive) "always yes" has F1 0.85. PASS needs, in each scenario, oracle balanced accuracy ≥ 0.85, a lead of ≥ 0.05 over the cheap model, and `both_wrong` ≤ 0.05, counting only filters with ≥ 10 positives and negatives. The 14B, Mistral-24B, Claude Haiku 5.5 and Sonnet 5.5 all failed it; D-20 settles the strong model.
 

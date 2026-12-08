@@ -77,7 +77,7 @@ Keep each row short and put detail under the milestone. The IDs are stable, so r
 | T4.0a | Kaggle pilot (`configs/kaggle_pilot.yaml`) and the oracle gate (`scripts/oracle_report.py`) | Nitin | done (2026-12-05): no strong model passes the gate: 14B, Mistral-24B, Claude Haiku 5.5, Claude Sonnet 5.5 (D-18); Qwen2.5-32B did not load on Kaggle. D-20: human labels = main oracle, Haiku 5.5 = realistic oracle | New labels (D-17), bal. acc. movie_positive / med_skin / med_allergy: 14B 0.869 / 0.806 / 0.965, Mistral-24B 0.860 / 0.778 / 0.864, Haiku 5.5 0.898 / 0.861 / 0.955, Sonnet 5.5 0.905 / 0.827 / 0.975, Jev 0.924 / 0.883 / 0.965 (Kaggle Jev run: 0.849 on med_skin), cheap Qwen 1.5B 0.795 / 0.722 / 0.889. Claude spend incl. the D-19 re-score: Haiku $0.0124, Sonnet $0.2480 (351 in / 7 out tokens per call, 0 refusals). On movie_positive 6 of Sonnet's 12 errors are records where Haiku, Sonnet and Jev all agree against the human label |
 | T4.0b | Pin `local.revision` and `strong_local.revision` to the downloaded SHAs | Nitin | done | D-12; SHAs in `configs/kaggle_*.yaml` (`pilot.yaml` was removed in D-16); `tests/test_configs.py` |
 | T4.0c | Add Jev scorers to the Kaggle configs once T1.4 is done | Nitin | done | `jev_prob`, `jev_conf` in `configs/kaggle_*.yaml`; notebook reads `JEV_API_KEY` / `JEV_BASE_URL` secrets |
-| T4.0d | Full collection (`configs/kaggle_full.yaml`), calibrate, share `outputs.zip` | — | todo: Kaggle secrets `ANTHROPIC_API_KEY`, `JEV_API_KEY`, `JEV_BASE_URL` (D-20) | ≈ $0.65 Haiku + $0.30 Jev |
+| T4.0d | Full collection (`configs/kaggle_full.yaml`), calibrate, share `outputs.zip` | Nitin | done (2026-12-06, Kaggle): 16,062 pairs per model, 0 Claude refusals, `reproduce.py` on Kaggle | Spend $0.90: Haiku $0.62, Jev $0.28. Main result (label oracle, P = R = 0.9): Jev + fixed thresholds needs 43% of the strong-LLM calls and meets the target on 12/12 filters; Qwen 1.5B needs 100%. Haiku is no better than Jev alone (F1 0.69 vs 0.71), so under the Haiku oracle no setup meets 0.9 |
 
 **T4.0a gate (D-11).** `oracle_report.py` prints `GATE: PASS / FAIL / INCONCLUSIVE`:
 - per scenario (movie, medical), the oracle's mean **balanced accuracy** is ≥ 0.85 and beats the cheap model's by ≥ 0.05;
@@ -91,13 +91,13 @@ If the gate fails, switch to the alternate oracle (Mistral-Small-24B) and log a 
 ### M4: Main experiments (Q1, Q2)
 | ID | Task | Owner | Status | Evidence |
 |---|---|---|---|---|
-| T4.1 | `semroute/analysis/tables.py`: Q1 table | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
-| T4.2 | Q2 table | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
-| T4.3 | Label-efficiency table/plot | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
-| T4.4 | Cost-vs-quality curves | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.1 | `semroute/analysis/tables.py`: Q1 table | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
+| T4.2 | Q2 table | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
+| T4.3 | Label-efficiency table/plot | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
+| T4.4 | Cost-vs-quality curves | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
 | T4.5 | Calibration table for the real scorers (from `calibrate.py` output) | Tilak | todo | |
-| T4.6 | `scripts/make_report_figs.py`: regenerate all M4 tables and figures from `results/` | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
-| T4.7 | Perfect-oracle ablation rows next to the real-oracle rows | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/` |
+| T4.6 | `scripts/make_report_figs.py`: regenerate all M4 tables and figures from `results/` | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
+| T4.7 | Perfect-oracle ablation rows next to the real-oracle rows | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/` |
 
 How each is computed:
 - **T4.1 (Q1):** `saved_frac = 1 − oracle_frac` per scorer × selector × target. Mean ± 95% interval over seeds and filters, with `met_rate` next to it.
@@ -113,11 +113,11 @@ How each is computed:
 ### M5: Transfer and failure cases (Q3, Q4)
 | ID | Task | Owner | Status | Evidence |
 |---|---|---|---|---|
-| T5.1 | Leave-one-filter-out results from `fixed_global` (already in the runner) | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
-| T5.2 | Category transfer matrix | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
-| T5.3 | Failure buckets | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
-| T5.4 | Failure examples | Nitin | blocked (code done; needs T4.0d data) | dry run -> `results/dryrun/report/tables_m5.md` |
-| T5.5 | (Stretch, only if time allows) extra rare or ambiguous dataset, e.g. ecomm | — | todo | |
+| T5.1 | Leave-one-filter-out results from `fixed_global` (already in the runner) | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.2 | Category transfer matrix | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.3 | Failure buckets | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.4 | Failure examples | Nitin | done (tables on the T4.0d data, 2026-12-07) | dry run -> `results/dryrun/report/tables_m5.md` |
+| T5.5 | (Stretch) extra rare or ambiguous dataset: GoEmotions (D-21) | Nitin | in progress: loader, configs, tests done; laptop pilot done; Kaggle run (`configs/kaggle_emotions.yaml`) to do | Pilot (4 × 300, $0.06): bal. acc. Jev / Haiku: gratitude 0.863 / 0.855, admiration 0.830 / 0.730, anger 0.756 / 0.719, disappointment 0.768 / 0.548 (anger and disappointment have 7 positives each); Jev AUC 0.80–0.97, 0 refusals |
 | T5.6 | (Stretch, only if time allows) second cheap open model as another `cheap_raw` baseline | — | todo | D-16 |
 
 How each is done:
@@ -134,7 +134,7 @@ How each is done:
 | ID | Task | Owner | Status | Evidence |
 |---|---|---|---|---|
 | T6.1 | One-command reproduce (`scripts/reproduce.py` or Makefile) | Nitin | done | `scripts/reproduce.py`; dry run end to end, collect runs `--offline` (no model calls) |
-| T6.2 | Reproducibility check | Nitin | blocked (passes on the dry run; repeat on T4.0d data) | `reproduce.py --verify`: dry run 18/18 CSV/parquet files identical |
+| T6.2 | Reproducibility check | Nitin | done (2026-12-07): on the laptop, `reproduce.py configs/kaggle_full.yaml --skip-collect --verify` gives the same routing decisions as Kaggle; 4 of 19 files differ only in `oracle_usd` / `cheap_usd` (+0.006%), because the local ledger also holds the 300 pilot Haiku calls | `reproduce.py --verify`: dry run 18/18 CSV/parquet files identical |
 | T6.3 | README cleanup | Nitin | done | README rewritten as a user guide (questions → outputs, quick start, real run, pipeline, layout) |
 | T6.5 | Cost and runtime table (proposal 4.6: total $ incl. cheap-model calls; runtime per query) | Nitin | done (code; needs T4.0d data) | D-14; `report/cost.csv`; `tests/test_jev_cost.py` |
 | T6.4 | Final report | All | in progress (outline) | `docs/report_outline.md`: sections, source file per result, must-state checklist |
@@ -152,6 +152,7 @@ Newest first. Never delete an entry; supersede it with a new one.
 
 Format: `D-n · YYYY-MM-DD · who · decision — why. Supersedes: …`
 
+- **D-21 · 2026-12-07 · Nitin** · **Add GoEmotions as a second dataset (T5.5).** Four filters on 2,000 comments sampled (seed 0) from the GoEmotions test split (google-research commit `7951440`, Apache-2.0, checksum-verified): `emo_gratitude` (6.8%), `emo_admiration` (9.7%), `emo_anger` (3.5%, rare) and `emo_disappointment` (2.8%, rare and vague). The label is the emotion set that at least 2 of 3 raters agreed on; each condition adds a short definition of the emotion. All four are subjective. `load_tasks()` without a filter list still returns only the 12 SemBench filters, so `kaggle_full` and `dryrun` are unchanged. Configs: `emotions_pilot.yaml` (laptop, 4 × 300), `kaggle_emotions.yaml` (Kaggle, 8k pairs, ≈ $0.45), `full16.yaml` (all 16 filters, offline from the two caches). — all four subjective SemBench filters come from the movie reviews, so Q3's factual-vs-subjective split was the same as movie-vs-medical; a second subjective dataset separates the two. GoEmotions over SemBench ecomm: ecomm is factual (it would not fix the confound), needs a Kaggle account download, and its labels are written in the product name. It is outside SemBench, which the report must say. Started before M5's write-up at Nitin's request; supersedes the "only after M5" part of D-16 for T5.5.
 - **D-20 · 2026-12-05 · Nitin** · **Strong LLM for the full run: the human labels are the main oracle; Claude Haiku 5.5 is the realistic one.** The main Q1–Q4 results come from `run_experiment.py --oracle-mode human_labels` (`results/kaggle_full_labeloracle/`); the same grid with Haiku's answers as the oracle (`results/kaggle_full/`) is reported next to it, with `*_vs_oracle` columns. `configs/kaggle_full.yaml` now uses `strong_provider: anthropic`, Haiku 5.5, thinking off, no fallback (the pilot settings), priced from measured tokens (≈ $0.65 for ~16k calls; Jev ≈ $0.30). The notebook reads `ANTHROPIC_API_KEY` as a secret and installs the `oracle` extra. The 14B pilot stays only to reproduce the D-11 result. — no strong model passed the gate (D-11, D-18): none is significantly better than Jev on 100 records (McNemar p ≥ 0.12), and on the records a router would send on (`jev_prob` 0.2–0.8) Jev's own cut-off beats Haiku and Sonnet on `movie_positive`. Part of that is label noise: the movie label is the critic's overall verdict, the text a one-line quote. A label oracle measures routing itself; Haiku shows what a real paid oracle adds or costs. Haiku over Sonnet: same accuracy in the pilot at 1/20 of the price. Supersedes D-5 (14B as strong LLM) and the gate-must-pass part of D-11; D-7's ablation becomes the main result.
 - **D-19 · 2026-12-05 · Nitin** · Movie review text is HTML-unescaped when loaded (`html.unescape` in `semroute/data/sembench.py`): 266 of the 2,000 reviews had entities such as `&#44;` and `&apos;`, and one pass clears all of them. Medical texts have none. Labels do not change. — every model saw the same messy text, so earlier comparisons were fair, but the prompts should read like real text. It changes 21 of the 100 pilot movie prompts, so their cached answers are not reused; the pilot was re-scored after it ($0.02); Haiku and Sonnet swapped places on movie_positive (0.898 / 0.905), nothing else moved.
 - **D-18 · 2026-12-05 · Nitin** · **Pilot a paid Claude oracle.** Run the same 300 pilot records (`kaggle_pilot` filters, D-17 wording) through Claude Haiku 5.5 (`configs/claude_pilot_haiku.yaml`, thinking off, ≈ $0.02) and Claude Sonnet 5.5 (`configs/claude_pilot_sonnet.yaml`, thinking off via `between_tools`, server-side refusal fallback, ≈ $0.30), judged by the D-11 gate against Jev (`oracle_report.py --cheap jev_prob`). Code: `semroute/oracle/anthropic.py` (structured `{"match": bool}` answer; refusals, truncation and bad JSON flagged, never guessed; cached; ledger cost "measured"). The key lives in `.env` as `ANTHROPIC_API_KEY`. If one passes, the full run uses the cheapest passing model (Haiku ≈ $1; Sonnet ≈ $9–22 via Batch) after a team OK on that spend. — both free strong models (14B, Mistral-24B) are weaker than Jev on the gated filter, so routing Jev's unsure records to them cannot help; Qwen2.5-32B did not load on the free GPU. The alternative (human labels as the oracle, D-7) stays as the ablation either way. Pilot spend agreed by Nitin; team OK still to confirm. Supersedes the "no new paid component" part of D-16 and the $0-oracle part of D-13 for the strong LLM only.
@@ -181,5 +182,6 @@ Each needs an owner or a decision.
 - **Jev (D-13, D-15):** the team approved the Jev spend (≈ $0.30 total, D-15). Format, fields, price and latency are settled (`docs/jev_api.md`). The laptop pilot (`configs/jev_local_pilot.yaml`, 300 records, $0.005) answered the tie question: `jev_prob` is fine (AUC 0.90–0.95, no exact 0/1), `jev_conf` puts 43–70% of records at exactly 0/1 (WARN). New open point: on `med_skin` only 63–72% of records Jev scores ≥ 0.9 are positive, so `fixed_apriori` will likely miss P* = 0.9 there; the disease → group mapping explained most of it (D-17).
 - **Cheap-model reference price (D-14):** `cheap_reference_price` is an unverified placeholder; set it from a real host listing before reporting any dollar figure.
 - **The strong LLM (T4.0a):** settled by D-20 (human labels main, Claude Haiku 5.5 realistic). Still open: whether the report keeps the D-11 gate numbers as a finding ("no strong model beats Jev against these labels") or only in the appendix.
-- **The medical filters may be too easy** (templated text). If the pilot shows accuracy near the ceiling, decide whether to add ecomm (T5.5) or keep it as a reported limitation.
+- **The medical filters may be too easy** (templated text). In the full run Jev's AUC is 0.97–1.00 on 5 of 8 medical filters. Reported as a limitation; T5.5 adds GoEmotions (D-21), not ecomm.
+- **Label-oracle report:** `make_report_figs.py` and `make_m5_report.py` only write tables for `results/<name>/` (the Haiku oracle); the main D-20 results appear only in the ablation table. Add a label-oracle option and a "strong-LLM calls needed to meet the target" table before the write-up.
 - **Who owns which unassigned task** in §3.
