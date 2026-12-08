@@ -63,8 +63,11 @@ def test_steps_order_and_flags():
     rp = _load_reproduce()
     cmds = rp.steps(Path("configs/x.yaml"))
     assert [c[0] for c in cmds] == ["collect_scores.py", "calibrate.py", "run_experiment.py",
-                                    "run_experiment.py", "make_report_figs.py", "make_m5_report.py"]
+                                    "run_experiment.py", "make_report_figs.py", "make_m5_report.py",
+                                    "make_report_figs.py", "make_m5_report.py"]
     assert "--offline" in cmds[0] and cmds[3][-2:] == ["--oracle-mode", "human_labels"]
+    assert "--oracle-mode" not in cmds[4] and "--oracle-mode" not in cmds[5]
+    assert all(c[2:4] == ["--oracle-mode", "human_labels"] for c in cmds[6:])
     assert rp.steps(Path("x"), skip_collect=True)[0][0] == "calibrate.py"
     assert "--offline" not in rp.steps(Path("x"), allow_calls=True)[0]
 
