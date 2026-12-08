@@ -99,7 +99,7 @@ Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_gl
 Checklist; each item must appear:
 - [ ] Human labels as the main oracle, Haiku as the realistic one (D-18, D-20), and why no strong model beat Jev.
 - [ ] Adaptive selector's guarantee is approximate.
-- [ ] Category/dataset confound in Q3.
+- [ ] Category/dataset confound in Q3, and how GoEmotions (D-21, outside SemBench) reduces it.
 - [ ] Wide intervals on the rare filters.
 - [ ] Grouped medical labels depend on our disease → group mapping (`docs/tasks.md`).
 - [ ] Medical texts may be templated, so accuracy can hit a ceiling.

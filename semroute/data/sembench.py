@@ -1,8 +1,10 @@
-"""SemBench text-filter tasks (see docs/tasks.md for the survey and rationale).
+"""Text-filter tasks: the 12 SemBench filters plus the GoEmotions extension (T5.5, D-21).
 
-Data comes from the SemBench repo pinned at SEMBENCH_COMMIT. `download()` fetches
-the three CSVs we need and verifies their sha256, so every team member scores
-byte-identical inputs.
+See docs/tasks.md for the survey and rationale. Data comes from the SemBench repo pinned at
+SEMBENCH_COMMIT and the GoEmotions data pinned at GOEMOTIONS_COMMIT. `download()` fetches
+the files we need and verifies their sha256, so every team member scores byte-identical
+inputs. `load_tasks()` with no filter list returns the 12 SemBench filters only
+(`CORE_FILTERS`), so configs with `filters: []` keep their meaning.
 """
 
 from __future__ import annotations
@@ -39,9 +41,29 @@ FILES: dict[str, tuple[str, str]] = {
     ),
 }
 
+# GoEmotions (Demszky et al., ACL 2020; Apache-2.0): Reddit comments with 27 emotion labels.
+# The test split keeps the labels that at least 2 of the 3 raters agreed on.
+GOEMOTIONS_COMMIT = "7951440944924ac61b6e2f9a2a3c715834005c40"
+_GOE = (f"https://raw.githubusercontent.com/google-research/google-research/"
+        f"{GOEMOTIONS_COMMIT}/goemotions/data")
+FILES.update({
+    "goemotions_test.tsv": (
+        f"{_GOE}/test.tsv",
+        "0587b2dd8b27b97352adbfc3fb083d46005c8946657fdc2b1ca8b1cc7f1f8be4",
+    ),
+    "goemotions_emotions.txt": (
+        f"{_GOE}/emotions.txt",
+        "45c3ef86782d2a4d7fedcd6d8c111aa0d0e94720689bd164fac94fefb4495a89",
+    ),
+})
+# A fixed seeded sample of the 5,427 test comments keeps the run near the SemBench filters'
+# size (2,000 x 4 filters = 8,000 pairs per model).
+EMOTION_RECORDS = 2000
+EMOTION_SEED = 0
+
 DEFAULT_RAW_DIR = Path("data/raw/sembench")
 
-Scenario = Literal["movie", "medical"]
+Scenario = Literal["movie", "medical", "emotion"]
 
 
 @dataclass(frozen=True)
@@ -50,7 +72,7 @@ class FilterSpec:
     scenario: Scenario
     condition: str
     category: Category
-    origin: Literal["sembench", "derived"]
+    origin: Literal["sembench", "derived", "goemotions"]
     label: Callable[[pd.Series], bool | None]  # row -> label; None drops the row
     tags: tuple[str, ...] = ()
 
@@ -95,7 +117,12 @@ RESPIRATORY = ("bronchial asthma", "common cold", "pneumonia")
 FEVER_INFECTION = ("malaria", "dengue", "typhoid")
 DIGESTIVE = ("gastroesophageal reflux disease", "peptic ulcer disease", "dimorphic hemorrhoids", "jaundice")
 
+def _emotion(name: str):
+    return lambda row: name in row["emotions"]
+
+
 _MED = "The patient's symptoms indicate {}."
+_EMO = "The comment expresses {}."
 
 FILTERS: dict[str, FilterSpec] = {
     s.id: s
@@ -134,8 +161,25 @@ FILTERS: dict[str, FilterSpec] = {
                        "one of these digestive disorders: gastroesophageal reflux disease, "
                        "peptic ulcer disease, dimorphic hemorrhoids or jaundice"),
                    "factual", "derived", _diagnosis_in(*DIGESTIVE)),
+        # GoEmotions (T5.5, D-21): a second subjective dataset, so Q3's category split is not
+        # only the movie reviews. Each condition adds a short definition so the emotion word
+        # is not read loosely.
+        FilterSpec("emo_gratitude", "emotion", _EMO.format("gratitude (thankfulness or appreciation)"),
+                   "subjective", "goemotions", _emotion("gratitude")),
+        FilterSpec("emo_admiration", "emotion",
+                   _EMO.format("admiration (finding someone or something impressive or worthy of respect)"),
+                   "subjective", "goemotions", _emotion("admiration")),
+        FilterSpec("emo_anger", "emotion", _EMO.format("anger (a strong feeling of displeasure or antagonism)"),
+                   "subjective", "goemotions", _emotion("anger"), ("rare",)),
+        FilterSpec("emo_disappointment", "emotion",
+                   _EMO.format("disappointment (sadness or displeasure because a hope or expectation was not met)"),
+                   "subjective", "goemotions", _emotion("disappointment"), ("rare", "vague")),
     ]
 }
+
+# The 12 SemBench filters: the default filter set (configs with `filters: []`).
+CORE_FILTERS = [fid for fid, s in FILTERS.items() if s.scenario in ("movie", "medical")]
+EMOTION_FILTERS = [fid for fid, s in FILTERS.items() if s.scenario == "emotion"]
 
 
 # ---------- download ----------
@@ -195,6 +239,18 @@ def _scenario_frame(scenario: Scenario, raw_dir: str) -> pd.DataFrame:
         df["record_id"] = "sym" + df["symptom_id"].astype(str)
         df["text"] = df["symptoms"]
         return df
+    if scenario == "emotion":
+        names = (d / "goemotions_emotions.txt").read_text(encoding="utf-8").split()
+        # no header; columns: text, comma-separated label ids, comment id. QUOTE_NONE keeps
+        # quote characters inside comments as text.
+        df = pd.read_csv(d / "goemotions_test.tsv", sep="\t", header=None,
+                         names=["text", "label_ids", "comment_id"], quoting=3,
+                         keep_default_na=False, dtype=str)
+        df["emotions"] = df["label_ids"].map(lambda s: frozenset(names[int(i)] for i in s.split(",")))
+        df["record_id"] = "goe_" + df["comment_id"]
+        if len(df) > EMOTION_RECORDS:
+            df = df.sample(n=EMOTION_RECORDS, random_state=EMOTION_SEED).sort_index()
+        return df
     raise ValueError(f"unknown scenario {scenario!r}")
 
 
@@ -217,5 +273,5 @@ def load_task(filter_id: str, raw_dir: str | Path = DEFAULT_RAW_DIR,
 
 def load_tasks(filter_ids: list[str] | None = None, raw_dir: str | Path = DEFAULT_RAW_DIR,
                max_records: int | None = None, seed: int = 0) -> list[FilterTask]:
-    ids = filter_ids or list(FILTERS)
+    ids = filter_ids or CORE_FILTERS
     return [load_task(i, raw_dir, max_records, seed) for i in ids]

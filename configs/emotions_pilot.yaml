@@ -1,0 +1,42 @@
+# GoEmotions laptop pilot (T5.5, D-21), no GPU: the same 300 comments on each of the 4 emotion
+# filters, scored by Jev and judged by claude-haiku-5-5 (same settings as the full run), to
+# check the filter wording and both models before the Kaggle run. The 300 comments are part of
+# the 2,000 the full run scores, so these answers are reused there.
+# Paid: 1,200 Jev calls (~$0.02) + 1,200 Claude calls (~$0.04). Needs ANTHROPIC_API_KEY,
+# JEV_API_KEY, JEV_BASE_URL in .env.
+#   python scripts/collect_scores.py configs/emotions_pilot.yaml
+#   python scripts/oracle_report.py  configs/emotions_pilot.yaml --cheap jev_prob
+name: emotions_pilot
+filters: [emo_gratitude, emo_admiration, emo_anger, emo_disappointment]
+max_records_per_filter: 300
+split: {calib: 0.2, thresh: 0.2, eval: 0.6, seed: 0}
+
+base_scorers: [jev_prob, jev_conf]
+calibration:
+  bases: []
+  methods: []
+scorers: [jev_prob, jev_conf]
+selectors: [fixed_apriori, sample]
+baselines: [oracle_all, cheap_only]
+targets:
+  - {precision: 0.9, recall: 0.9}
+sample_sizes: [20]
+n_seeds: 2
+
+jev:
+  model_id: jev-1.14.0
+  max_workers: 4
+
+strong_provider: anthropic
+anthropic:
+  model: claude-haiku-5-5
+  thinking: disabled
+  effort: low
+  fallbacks: false
+  max_workers: 8
+
+# Prices checked 2026-12-05 (Claude API list price; verify before reporting). Measured
+# ledger tokens x these prices -> oracle_usd ("measured") and cheap_usd for Jev.
+pricing:
+  claude-haiku-5-5: {input_per_m: 0.10, output_per_m: 0.50}
+  jev-1.14.0: {input_per_m: 0.042, output_per_m: 0.0}
