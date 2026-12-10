@@ -15,7 +15,8 @@
 \begin{document}
 
 \title{Do Calibrated Confidence Scores Cut Strong-LLM Calls in Semantic Filters?}
-\subtitle{Group 4 \textbullet{} Project 8, Direction 1: Reducing Expensive LLM Calls in Semantic Operators}
+\subtitle{Group 4 \textbullet{} Project 8, Direction 1: Reducing Expensive LLM Calls in Semantic Operators\\[4pt]
+\normalfont\normalsize GitHub: \url{https://github.com/NitinMohan03/semantic-filter-routing}}
 
 \author{Nitin Mohan}
 \email{nm5029@nyu.edu}
@@ -33,8 +34,6 @@
 
 \begin{abstract}
 A semantic filter asks an LLM a yes/no question about each row of a table, which gets expensive quickly on large tables. The usual way to save money is to put a cheap model in front of the expensive one. The cheap model scores every row, the rows it is confident about are decided immediately, and only the uncertain ones are sent to the strong LLM. This needs two thresholds, and in existing systems they are tuned per query on a labelled sample, mainly because cheap models tend to be poorly calibrated. In this project we tested whether Jev, a commercial model that is advertised as returning calibrated confidence scores, makes that tuning step unnecessary. We compared Jev against a small open model (Qwen2.5-1.5B), both raw and after we calibrated it with temperature scaling, using four existing threshold selectors on 16 filters (12 from SemBench and 4 from GoEmotions, 24,062 filter--record pairs in total). With the human labels as the oracle and a target of 90\% precision and 90\% recall, Jev met the target on 15 of the 16 filters while using 49\% of the strong-LLM calls, with thresholds learned on the other filters. The open model could only meet the target by sending every row to the oracle. Setting the thresholds directly from the target, with no labels at all, worked for Jev on all 12 SemBench filters but on only 1 of the 4 GoEmotions filters, because Jev over-predicts matches there. All API calls for the study cost \$1.32, and every result can be rebuilt offline from a cache of model responses.
-
-\medskip\noindent\textbf{Code:} \url{https://github.com/NitinMohan03/semantic-filter-routing}
 \end{abstract}
 
 \maketitle
