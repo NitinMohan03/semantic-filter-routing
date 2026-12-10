@@ -8,12 +8,23 @@ The router scores every record with a cheap model. Scores ≥ `hi` are accepted,
 are rejected, and everything in between goes to the strong LLM. The study varies the **cheap
 model and its calibration**, not the router.
 
-| Question | Answered by |
+**Final report:** [report/main.pdf](report/main.pdf) (ACM format, 8 pages).
+**Slides:** [presentation/Group4_Calibrated_Routing.pptx](presentation/Group4_Calibrated_Routing.pptx)
+(11 slides with speaker notes, about 6 minutes; [PDF](presentation/Group4_Calibrated_Routing.pdf)).
+
+Headline results over 16 filters, at a target of 90% precision and 90% recall:
+- With Jev in front, the router sends 49% of records to the strong LLM and meets the target on
+  15 of 16 filters. The open cheap model, raw or calibrated, meets it only by sending everything.
+- Thresholds set straight from the target, with no labels, work on all 12 SemBench filters but
+  on only 1 of the 4 GoEmotions filters.
+- Thresholds learned on the other filters transfer to 15 of 16 held-out filters.
+
+| Question | Answered by (under `results/full16_labeloracle/report/`) |
 |---|---|
-| **Q1** How many strong-LLM calls does each cheap model avoid at a fixed precision/recall target? | `report/calls_at_target.csv`, `q1.csv`, `q1_paired.csv`, frontier plots |
-| **Q2** Does a fixed, untuned threshold still meet the target? | `report/q2.csv` |
-| **Q3** Do thresholds chosen on some filters transfer to unseen ones? | `report/lofo.csv`, `transfer.csv` |
-| **Q4** When does it break (rare matches, vague or subjective filters)? | `report/failure_buckets.csv`, `failure_examples.csv` |
+| **Q1** How many strong-LLM calls does each cheap model avoid at a fixed precision/recall target? | `calls_at_target.csv`, `q1.csv`, `q1_paired.csv`, frontier plots |
+| **Q2** Does a fixed, untuned threshold still meet the target? | `q2.csv` |
+| **Q3** Do thresholds chosen on some filters transfer to unseen ones? | `lofo.csv`, `transfer.csv` |
+| **Q4** When does it break (rare matches, vague or subjective filters)? | `failure_buckets.csv`, `failure_examples.csv` |
 
 **Picking up from a teammate?** Read [docs/PLAN.md](docs/PLAN.md) (tasks, owners, decision
 log; the newest decision wins) and the design and working rules below first.
@@ -110,13 +121,15 @@ so their intervals are wide.
 | `semroute/data/` | records, the single shared prompt, splits, SemBench loader |
 | `semroute/scorers/` | cheap scorers (local LLM, Jev, synthetic) with caching and a cost ledger |
 | `semroute/calibration/` | calibrators and calibration metrics (ECE, Brier, reliability) |
-| `semroute/oracle/` | strong LLM: local open model (real runs), mock (tests and dry runs) |
+| `semroute/oracle/` | strong LLM: Claude Haiku (paid, D-20), local open model, mock (tests and dry runs) |
 | `semroute/routing/` | router, threshold search, selectors, baselines |
 | `semroute/experiments/` | score collection, routing grid, category transfer |
 | `semroute/analysis/` | report tables, plots, failure examples, oracle pilot gate |
-| `configs/` | `dryrun`, `kaggle_pilot`, `kaggle_full`, `jev_local_pilot` |
+| `configs/` | `dryrun`; pilots (`kaggle_pilot`, `jev_local_pilot`, `claude_pilot_*`, `emotions_pilot`); full runs (`kaggle_full`, `kaggle_emotions`); `full16` for the 16-filter tables |
 | `scripts/` | the pipeline commands above, plus `probe_jev.py` and `download_sembench.py` |
 | `docs/` | plan, decisions and learnings, data survey, Jev API notes, free-GPU guide, report outline |
+| `report/` | final report: `main.tex`, `refs.bib`, `make_figures.py` (rebuilds the figures from `results/`); build with `tectonic main.tex` |
+| `presentation/` | slides with speaker notes, plus a PDF copy |
 
 ## Design rules
 Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §4.
@@ -158,9 +171,9 @@ Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §
   the 4.2% filters.
 
 ## Status
-Both full runs are done: SemBench (2026-12-06, $0.90) and GoEmotions (2026-12-08, $0.42).
-The 16-filter tables (`configs/full16.yaml`) reproduce offline and lead the report; the
-write-up is next. Live status:
+Done. Both full runs are finished: SemBench (2026-12-06, $0.90) and GoEmotions (2026-12-08,
+$0.42). The 16-filter tables (`configs/full16.yaml`) reproduce offline, and the final report and
+slides are written (2026-12-09). Live status:
 [docs/PLAN.md](docs/PLAN.md) §3.
 
 ## Team
