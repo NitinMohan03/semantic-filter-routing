@@ -14,8 +14,6 @@ small open LLM used as is or calibrated by us. We kept the routing methods fixed
 changed the cheap model and its calibration.
 
 - **Final report:** [report/main.pdf](report/main.pdf) (ACM format, 8 pages)
-- **Slides:** [presentation/Group4_Calibrated_Routing.pptx](presentation/Group4_Calibrated_Routing.pptx)
-  (with speaker notes; [PDF](presentation/Group4_Calibrated_Routing.pdf))
 - **How the project evolved:** [docs/decisions_and_learnings.md](docs/decisions_and_learnings.md)
   explains what we decided, why, and what went wrong along the way.
   [docs/PLAN.md](docs/PLAN.md) holds our task list and formal decision log (D-0, D-1, …).
