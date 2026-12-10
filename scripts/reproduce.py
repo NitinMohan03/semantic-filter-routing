@@ -12,8 +12,10 @@ Steps (each is the normal script, run with this interpreter from the repo root):
   2. calibrate.py                  fit temp/platt/iso on calib, add score_/logit_ columns
   3. run_experiment.py             routing grid with the real oracle
   4. run_experiment.py --oracle-mode human_labels   perfect-oracle ablation
-  5. make_report_figs.py           M4 tables and figures
-  6. make_m5_report.py             M5 tables
+  5. make_report_figs.py           M4 tables and figures (real oracle, + ablation)
+  6. make_m5_report.py             M5 tables (real oracle)
+  7. make_report_figs.py / make_m5_report.py --oracle-mode human_labels
+                                   the same reports with human labels as the oracle
 
 --verify snapshots results/<name>/ and results/<name>_labeloracle/, deletes them, reruns,
 and compares every CSV and parquet (numeric tolerance 1e-9; figures are skipped).
@@ -49,6 +51,9 @@ def steps(cfg: Path, skip_collect: bool = False, allow_calls: bool = False,
     out.append(["run_experiment.py", c, "--oracle-mode", "human_labels"])
     out.append(["make_report_figs.py", c] + (["--no-plots"] if no_plots else []))
     out.append(["make_m5_report.py", c])
+    out.append(["make_report_figs.py", c, "--oracle-mode", "human_labels"]
+               + (["--no-plots"] if no_plots else []))
+    out.append(["make_m5_report.py", c, "--oracle-mode", "human_labels"])
     return out
 
 

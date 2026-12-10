@@ -118,6 +118,29 @@ def test_label_efficiency_and_ablation():
     assert np.allclose(ab["met_gap"], 1.0 - ab["met_rate_oracle"])
 
 
+def test_calls_at_target_picks_cheapest_met_setup():
+    res = _fake_results()
+    res["met"] = False
+    # scorer a: two setups meet the target; the cheaper one (fixed_global) must win
+    for sel, frac in [("fixed_apriori", 0.6), ("fixed_global", 0.3)]:
+        m = (res["scorer"] == "a") & (res["selector"] == sel)
+        res.loc[m, "met"], res.loc[m, "oracle_frac"] = True, frac
+        res.loc[m, "oracle_calls"] = frac * 100
+    t = T.calls_at_target(res)
+    a = t[t["scorer"] == "a"].iloc[0]
+    assert a["selector"] == "fixed_global" and a["n_ok"] == 2
+    assert a["calls_rel"] == pytest.approx(0.3) and a["calls_saved"] == pytest.approx(0.7)
+    # scorer b: nothing meets it, not even oracle_all
+    b = t[t["scorer"] == "b"].iloc[0]
+    assert b["selector"] == "none" and np.isnan(b["calls_rel"]) and b["n_ok"] == 0
+    # a perfect oracle_all is the fallback: calls_rel 1
+    res.loc[res["selector"] == "oracle_all", "met"] = True
+    b = T.calls_at_target(res).set_index("scorer").loc["b"]
+    assert b["selector"] == "oracle_all" and b["calls_rel"] == pytest.approx(1.0)
+    # candidates: 2 fixed + 2 selectors x 2 budgets + oracle_all
+    assert b["n_cands"] == 7
+
+
 def test_to_markdown():
     md = T.to_markdown(pd.DataFrame({"a": ["x"], "b": [0.12345], "c": [np.nan]}))
     assert md.splitlines()[0] == "| a | b | c |"

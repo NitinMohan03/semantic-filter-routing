@@ -2,10 +2,14 @@
 
 The structure follows the proposal (§1–§6) and maps each section to the generated output that
 feeds it, so the report can be filled in as soon as the real results exist. Everything below
-comes from `python scripts/reproduce.py configs/kaggle_full.yaml`. Main results (human labels
-as the oracle, D-20) are under `results/kaggle_full_labeloracle/`; the Claude Haiku 5.5 oracle
-results are under `results/kaggle_full/`. Paths below name `results/kaggle_full/`; read them in
-the `_labeloracle` folder for the main tables. Dry-run numbers must never appear in the report.
+comes from `python scripts/reproduce.py configs/full16.yaml`: all 16 filters (12 SemBench + 4
+GoEmotions), built offline from the merged `kaggle_full` and `kaggle_emotions` caches. The
+report leads with these 16 filters (D-24); the 12-filter SemBench run
+(`results/kaggle_full_labeloracle/`) is a breakdown. Main results (human labels as the oracle,
+D-20) are under `results/full16_labeloracle/`; the Claude Haiku 5.5 oracle results are under
+`results/full16/`. Both folders have the same `report/` tables (D-22); paths below are relative
+to either. Use the `_labeloracle` folder for the main tables; the ablation table is only in
+`results/full16/report/`. Dry-run numbers must never appear in the report.
 
 Owners follow the proposal: one main writer per section, another member reviews it.
 
@@ -43,7 +47,7 @@ Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_gl
 δ/2 per side, batched sampling, early stop; README design rule 7).
 
 ### 3.3 Data, splits and metrics
-- 12 SemBench filters (`docs/tasks.md`), 20/20/60 calib/thresh/eval, targets
+- 16 filters: 12 SemBench (`docs/tasks.md`) and 4 GoEmotions (D-21, outside SemBench); 20/20/60 calib/thresh/eval, targets
   {(0.8,0.8), (0.9,0.9), (0.95,0.9), (0.9,0.95)}, label budgets n ∈ {50,100,200,500}, 10 seeds.
 - Quality vs human labels; agreement with the oracle separately.
 - Cost: strong-LLM calls (routed + threshold labels + calib labels). Dollars are modeled
@@ -57,15 +61,21 @@ Two-threshold router; routing on log-odds. Selectors: `fixed_apriori`, `fixed_gl
 
 ## 5. Results
 ### 5.1 Q1: strong-LLM calls avoided at a fixed target
-- Source: `report/q1.csv`, `report/q1_paired.csv`, `report/frontier_P*_R*.png`.
+- Source: `report/calls_at_target.csv` (headline: fewest calls that still meet the target,
+  D-22), `report/q1.csv`, `report/q1_paired.csv`, `report/frontier_P*_R*.png`.
+- Say that `calls_at_target` picks the best setup on the reported results (a summary of the
+  grid, not a tuned method).
 - Main comparison: Jev vs `cheap_raw` vs `cheap_raw_temp` (paired table, same filters,
   targets, n and seeds).
 - Always show `met_rate` next to `saved_frac`: savings that miss the target do not count.
+- Headline (D-24): 16 filters, then the SemBench-only number from
+  `results/kaggle_full_labeloracle/report/calls_at_target.csv` as a breakdown.
 
 ### 5.2 Q2: fixed thresholds without tuning
 - Source: `report/q2.csv`.
 - `met_rate` of `fixed_apriori` and `fixed_global` per scorer and target, with CIs. This is
-  the direct calibration test. Recall (README design rule 8): monotone recalibration cannot change
+  the direct calibration test. Split by dataset: `fixed_apriori` holds on SemBench but not on
+  GoEmotions (Jev over-says yes; cross-reference 5.6). Recall (README design rule 8): monotone recalibration cannot change
   `sample`/`adaptive`, so calibration only shows up here.
 
 ### 5.3 Label efficiency
@@ -108,8 +118,8 @@ Checklist; each item must appear:
 - [ ] Jev scores are rounded to 2 decimals (ties); `jev_conf`'s confidence is a margin, not a probability (`docs/jev_api.md`).
 
 ## 7. Reproducibility
-- One command: `python scripts/reproduce.py configs/kaggle_full.yaml --skip-collect` from
-  `outputs.zip`; `--verify` result (T6.2).
+- One command: `python scripts/reproduce.py configs/full16.yaml` (collects offline from the
+  merged `kaggle_full` + `kaggle_emotions` caches; D-23); `--verify` result (T6.2).
 - Pinned SemBench commit and model revisions; seeds; cache keyed on model, prompt and params.
 
 ## Appendix

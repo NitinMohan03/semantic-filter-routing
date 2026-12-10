@@ -1,0 +1,411 @@
+\documentclass[sigconf,nonacm]{acmart}
+
+\usepackage{booktabs}
+\usepackage{multirow}
+\newcommand{\sel}[1]{\texttt{#1}}
+% long identifiers in \texttt do not hyphenate; let lines stretch instead of overflowing
+\setlength{\emergencystretch}{2.5em}
+\tolerance=2000
+
+\settopmatter{printacmref=false}
+\setcopyright{none}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\begin{document}
+
+\title{Do Calibrated Confidence Scores Cut Strong-LLM Calls in Semantic Filters?}
+\subtitle{Group 4 \textbullet{} Project 8, Direction 1: Reducing Expensive LLM Calls in Semantic Operators}
+
+\author{Nitin Mohan}
+\email{nm5029@nyu.edu}
+\affiliation{\institution{New York University}\country{}}
+
+\author{Tilak Bhansali}
+\email{tb3525@nyu.edu}
+\affiliation{\institution{New York University}\country{}}
+
+\author{Nihal Ajayakumar}
+\email{na4132@nyu.edu}
+\affiliation{\institution{New York University}\country{}}
+
+\renewcommand{\shortauthors}{Mohan, Bhansali and Ajayakumar}
+
+\begin{abstract}
+A semantic filter asks an LLM a yes/no question about each row of a table, which gets expensive quickly on large tables. The usual way to save money is to put a cheap model in front of the expensive one. The cheap model scores every row, the rows it is confident about are decided immediately, and only the uncertain ones are sent to the strong LLM. This needs two thresholds, and in existing systems they are tuned per query on a labelled sample, mainly because cheap models tend to be poorly calibrated. In this project we tested whether Jev, a commercial model that is advertised as returning calibrated confidence scores, makes that tuning step unnecessary. We compared Jev against a small open model (Qwen2.5-1.5B), both raw and after we calibrated it with temperature scaling, using four existing threshold selectors on 16 filters (12 from SemBench and 4 from GoEmotions, 24,062 filter--record pairs in total). With the human labels as the oracle and a target of 90\% precision and 90\% recall, Jev met the target on 15 of the 16 filters while using 49\% of the strong-LLM calls, with thresholds learned on the other filters. The open model could only meet the target by sending every row to the oracle. Setting the thresholds directly from the target, with no labels at all, worked for Jev on all 12 SemBench filters but on only 1 of the 4 GoEmotions filters, because Jev over-predicts matches there. All API calls for the study cost \$1.32, and every result can be rebuilt offline from a cache of model responses.
+
+\medskip\noindent\textbf{Code:} \url{https://github.com/NitinMohan03/semantic-filter-routing}
+\end{abstract}
+
+\maketitle
+
+%--------------------------------------------------------------------
+\section{Introduction}
+
+Semantic operators allow a query to filter, join or rank rows based on what their text means, for example keeping only \emph{``reviews that express a positive opinion''}~\cite{lotus,sembench}. The straightforward implementation calls an LLM once per row. On a table with a million rows this means a million calls to a large model, and the cost scales with the size of the data.
+
+A common way to reduce this cost is model cascading, also called routing~\cite{lotus,bargain,supg}. A cheap model first gives every row an estimate of $P(\text{match})$. Rows above a high threshold $hi$ are accepted and rows below a low threshold $lo$ are rejected. Only the rows in between are sent to the strong LLM, which we call the \emph{oracle}. A wider band means more oracle calls and better quality. For this to work, the cheap model's scores have to be reliable. Most neural models are over-confident~\cite{guo2017}, so systems like LOTUS~\cite{lotus} and BARGAIN~\cite{bargain} label a sample of rows with the oracle for every new query and search for thresholds that reach the quality target on that sample. These labels are themselves strong-LLM calls, and they have to be paid for again for every new query.
+
+Jev~\cite{jev} is a commercial model whose main selling point is calibrated probabilities and confidence scores. If the scores really are calibrated, a router could set its thresholds straight from the target (for example, accept rows scored above 0.9 when 90\% precision is required) and skip the labelling step completely. Our project tests this claim. As agreed in the proposal, we did not design a new routing algorithm. Instead we kept existing threshold selectors fixed and changed only the cheap model and its calibration. We also felt that comparing Jev only against an uncalibrated open model would be unfair, so we included the same open model after calibrating it ourselves~\cite{guo2017}.
+
+The proposal set out four research questions:
+\textbf{Q1}~At a fixed precision/recall target, how many strong-LLM calls does Jev avoid compared with other cheap models?
+\textbf{Q2}~Does a fixed threshold work for Jev without per-query tuning?
+\textbf{Q3}~Do thresholds chosen on some filters transfer to unseen filters?
+\textbf{Q4}~When does the approach break down (rare matches, vague or subjective filters)?
+
+The main contributions of this work are:
+\begin{itemize}
+\item A paired comparison of Jev, a raw open model and the same open model calibrated by us, under four threshold selectors, four targets and ten seeds, on 16 filters from two datasets.
+\item Evidence that Jev's scores roughly halve the number of strong-LLM calls, and that using its scores with no tuning at all works on SemBench but not on GoEmotions.
+\item An oracle pilot showing that none of the strong models we could afford beat Jev against the human labels, which is why we use the labels as the main oracle.
+\item A pipeline that calls each model once per record and can rebuild every result offline.
+\end{itemize}
+
+%--------------------------------------------------------------------
+\section{Problem Formulation}
+
+We define a \emph{semantic filter} as a pair $(q, D)$, where $q$ is a natural-language condition and $D$ is a set of records. Each record $d$ has a ground-truth label $y_d \in \{0,1\}$ that says whether $d$ satisfies $q$. A \emph{cheap scorer} $s$ returns a score $s(d) \in [0,1]$, and the \emph{oracle} $O$ returns a yes/no answer $O(d)$ at a higher cost. Given two thresholds $lo \le hi$, the router outputs
+\[
+\hat y_d = \begin{cases} 1 & s(d) \ge hi\\ 0 & s(d) \le lo\\ O(d) & \text{otherwise.}\end{cases}
+\]
+We measure quality as the precision and recall of $\hat y$ against the labels $y$. A configuration \emph{meets} a target $(P^*, R^*)$ if both values are reached on the evaluation rows. We measure cost as the number of oracle calls, which includes the rows routed to the oracle, the rows labelled by the oracle to choose the thresholds, and the rows labelled to calibrate the scorer. All costs are reported relative to \emph{oracle-all}, which sends every row to the oracle, so a cost of 0.49 means 49\% of the calls.
+
+A \emph{threshold selector} is the method that picks $(lo, hi)$. Our question is how much the choice of scorer (Jev, or an open model with or without calibration) changes the cost of meeting $(P^*, R^*)$, and whether a well-calibrated scorer allows the selector to work without labelled data. We used four targets, $(0.8,0.8)$, $(0.9,0.9)$, $(0.95,0.9)$ and $(0.9,0.95)$. Unless we say otherwise, results are for $(0.9,0.9)$.
+
+%--------------------------------------------------------------------
+\section{Related Work}
+
+\textbf{Semantic operators and benchmarks.} LOTUS~\cite{lotus} introduced semantic operators such as filter, join and top-$k$ over tables, and speeds them up with cheap proxy models whose thresholds are tuned on a sample labelled by the strong model. Abacus~\cite{abacus} is a cost-based optimizer that chooses between different physical implementations of these operators. SemBench~\cite{sembench} is a benchmark of semantic queries with ground truth in several domains, and most of our filters come from it.
+
+\textbf{Routing with guarantees.} SUPG~\cite{supg} selects records with a limited oracle budget while giving statistical guarantees on either precision or recall. BARGAIN~\cite{bargain} points out that routing only works as well as the proxy's confidence matches its actual correctness, and it keeps sampling until a statistical test confirms the target. Studies of lightweight proxy models~\cite{proxy100x} and applied cascades such as LTS~\cite{lts} report large savings when the proxy ranks rows well. In all of these the proxy is treated as fixed and the selection method is the object of study. We do the opposite: we keep the selectors fixed and compare proxies.
+
+\textbf{Calibration.} Guo et al.~\cite{guo2017} showed that modern neural networks tend to be over-confident and that a single temperature parameter fixes much of the problem. Platt scaling~\cite{platt1999} and isotonic regression~\cite{zadrozny2002} are the other common methods. All three are monotone, so they never change the order of the scores, which turns out to matter for our results (Section~\ref{sec:selectors}). Jev~\cite{jev} claims to be calibrated out of the box. We wanted to know whether this is actually better than an open model that we calibrate ourselves on a small labelled split.
+
+%--------------------------------------------------------------------
+\section{Methods, Architecture and Design}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/architecture.pdf}
+\caption{Overview of the pipeline. Each model scores each record once during collection, and all experiments afterwards replay the cached answers.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Data}
+
+Table~\ref{tab:data} lists the 16 filters. Twelve of them come from SemBench~\cite{sembench}, which we pinned to a fixed git commit and verify with SHA-256 checksums. The movie records are one-line quotes from critics, labelled with the critic's overall verdict. The \emph{enthusiastic} and \emph{harsh} filters are our own, derived from the critic's numeric score. The medical records are patient descriptions of symptoms, labelled with the diagnosis. For the four grouped medical filters we wrote our own mapping from diseases to groups. In our first version the condition was worded loosely (for example ``a skin condition''), and the models counted records that clearly described skin symptoms as matches even when the diagnosis fell outside our group. We reworded each grouped filter to name its diseases explicitly. All four subjective SemBench filters are movie filters, so a comparison of factual and subjective filters would really have been a comparison of medical and movie data. To separate the two, we added four filters from GoEmotions~\cite{goemotions}: 2,000 Reddit comments sampled from its test split with seed 0, where a comment counts as a match if at least two of three raters chose that emotion. GoEmotions is not part of SemBench.
+
+\begin{table}[t]
+\caption{The 16 filters. Match is the share of records that satisfy the filter. We call a filter rare if its match rate is at most 4.2\%.}
+\label{tab:data}
+\footnotesize
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+Source & Filter & Rows & Match & Type \\
+\midrule
+SemBench & movie positive / negative & 2,000 & 74 / 26\% & subjective \\
+movies & enthusiastic / harsh & 1,231 & 43 / 16\% & subj., vague \\
+\addlinespace
+SemBench & allergy, acne, malaria, & 1,200 & 4.2\% each & factual, rare \\
+medical & \quad migraine & & & \\
+ & skin, respiratory, fever/ & 1,200 & 12--21\% & factual \\
+ & \quad infection, digestive & & & \\
+\addlinespace
+GoEmo- & gratitude / admiration & 2,000 & 6.8 / 9.6\% & subjective \\
+tions & anger & 2,000 & 3.6\% & subj., rare \\
+ & disappointment & 2,000 & 2.8\% & rare, vague \\
+\midrule
+\multicolumn{5}{@{}l}{16 filters, 24,062 (filter, record) pairs, 3 models each} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We split the records of each filter at random, stratified by label, into a \emph{calib} split (20\%), a \emph{thresh} split (20\%) and an \emph{eval} split (60\%). Calibrators are fitted only on calib, thresholds are chosen only on thresh, and all reported metrics are computed only on eval.
+
+\subsection{Models}
+
+Every model receives exactly the same prompt, produced by a single function: \emph{``Does the following record satisfy this condition? Condition: \{q\} Record: \{d\} Answer with only `yes' or `no'.''}
+
+\textbf{Jev.} We used Jev~\cite{jev} version \texttt{jev-1.14.0} through the TypeSafe API. Each call returns two numbers, and we treat them as two separate scorers. \texttt{jev\_prob} is the probability that the answer is yes. \texttt{jev\_conf} is described as the confidence of the yes/no choice. Before the main run we spent eight API calls checking what these fields contain, and found that \texttt{jev\_conf} is a margin of the form $2P-1$, so we convert it back to $P(\text{match})$. Both values are rounded to two decimal places, which causes ties, and around half of the \texttt{jev\_conf} values are exactly 0 or 1.
+
+\textbf{Open cheap model.} As the open baseline we used Qwen2.5-1.5B-Instruct~\cite{qwen25}, pinned to a fixed Hugging Face commit and run on a free Kaggle T4 GPU. Its score is $P(\text{yes})$ computed from the next-token logits for ``yes'' and ``no'' (\texttt{cheap\_raw}). We calibrated it on the calib split using temperature scaling (\texttt{cheap\_raw\_temp}), Platt scaling and isotonic regression. Only the temperature-scaled version is used in the routing grid, since that was the method named in our proposal.
+
+\textbf{Oracle.} The proposal assumed a ``top-tier'' strong LLM as the oracle. Our budget was close to zero, so we first ran a pilot on 300 records (3 filters with 100 records each). We tried two open models on the free GPU, Qwen2.5-14B in 4-bit and Mistral-Small-24B, and two paid ones, Claude Haiku~5.5 and Claude Sonnet~5.5. As Table~\ref{tab:pilot} shows, none of them beat Jev on balanced accuracy against the human labels. Paired McNemar tests gave $p \ge 0.12$ for every comparison between Claude and Jev, so these differences are mostly noise. Part of the gap comes from the labels themselves. On \texttt{movie\_positive}, 6 of Sonnet's 12 errors were reviews where Haiku, Sonnet and Jev all agreed with each other and disagreed with the label. This happens because the label reflects the critic's full review while the model only sees a one-line quote. An oracle that is no better than the cheap model cannot improve the router's quality. We therefore decided to use the \textbf{human labels as our main oracle}, which lets us study how many oracle calls are needed when the oracle is correct. We report \textbf{Claude Haiku~5.5} (with thinking turned off) separately as a realistic paid oracle. This is a change from the proposal.
+
+\begin{table}[t]
+\caption{Oracle pilot: balanced accuracy against the human labels on 100 records per filter. The open-model rows were measured before we fixed a text-cleaning issue that affected 21 of the 100 movie prompts.}
+\label{tab:pilot}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & movie\_positive & med\_skin & med\_allergy \\
+\midrule
+Qwen2.5-14B, 4-bit (free) & 0.869 & 0.806 & 0.965 \\
+Mistral-Small-24B (free) & 0.860 & 0.778 & 0.864 \\
+Claude Haiku 5.5 (paid) & 0.898 & 0.861 & 0.955 \\
+Claude Sonnet 5.5 (paid) & 0.905 & 0.827 & \textbf{0.975} \\
+\textbf{Jev} (\texttt{jev\_prob}, cheap) & \textbf{0.924} & \textbf{0.883} & 0.965 \\
+Qwen2.5-1.5B (cheap) & 0.795 & 0.722 & 0.889 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Router and threshold selectors}
+\label{sec:selectors}
+
+The router itself stays the same throughout, and we compare four standard ways of choosing its thresholds. Internally all routing is done on log-odds rather than probabilities. In float64, any probability with a log-odds above about 37 in absolute value becomes exactly 0 or 1, which creates artificial ties between records.
+
+\begin{itemize}
+\item \sel{fixed\_apriori} sets $hi = P^*$ and $lo = 1 - R^*$, i.e.\ it accepts rows scored at least 0.9 and rejects rows scored at most 0.1 for the $(0.9,0.9)$ target. It uses no labels at all, so it is the most direct test of calibration (Q2).
+\item \sel{fixed\_global} chooses the cheapest thresholds that meet the target on the pooled thresh splits of the \emph{other} 15 filters and applies them unchanged to the held-out filter. This is a leave-one-filter-out setup and is used for Q2 and Q3.
+\item \sel{sample} follows LOTUS~\cite{lotus}. It labels $n$ random rows from the thresh split with the oracle and picks the cheapest thresholds that meet the target on that sample.
+\item \sel{adaptive} is a simplified version of BARGAIN~\cite{bargain}. It labels rows in batches, up to $n$ in total, and accepts thresholds only when Clopper--Pearson~\cite{clopper1934} fixed-sequence tests at $\delta/2$ per side ($\delta = 0.1$) confirm the target, stopping early when possible. Its guarantee is only approximate, unlike the exact guarantee in the BARGAIN paper.
+\end{itemize}
+
+\noindent We also report three baselines: oracle-all (cost 1.0), cheap-only (accept above 0.5, cost 0), and random routing with the same budget.
+
+One property of this setup explains a lot of our results. \sel{sample} and \sel{adaptive} only depend on how the scores \emph{rank} the rows. Temperature, Platt and isotonic scaling are all monotone, so they do not change the ranking. Calibrating the open model therefore cannot change which rows these two selectors route. The only effect is that the calibration labels are added to the cost. Calibration can only help the two fixed selectors. In practice this means Q1 is mostly about how well each scorer ranks rows, while Q2 is about calibration.
+
+\subsection{Experiment grid and metrics}
+
+The experiment grid covers 16 filters, 4 scorers (\texttt{jev\_prob}, \texttt{jev\_conf}, \texttt{cheap\_raw}, \texttt{cheap\_raw\_temp}) and 4 targets. The fixed selectors are deterministic and run once. \sel{sample} and \sel{adaptive} run with $n \in \{50, 100, 200, 500\}$ and 10 seeds each. For a given (selector, filter, $n$, seed), every scorer receives the same labelled sample (common random numbers), so differences between scorers are paired. In total the grid produces 41,792 result rows for each oracle mode. The calibrated scorer is charged for its calibration labels, while Jev is not, since it does not use any.
+
+When we average over filters we report $t$-intervals. The met rate is the fraction of filter$\times$seed runs that reach both targets, and we report it with Clopper--Pearson intervals, which are wide for the rare filters (only 30--43 positives in eval). For the headline Q1 number we take, for each scorer, the configuration with the fewest calls (labels included) among those that meet the target in at least 90\% of runs. Because this choice is made on the same results that we report, it should be read as a summary of the grid and not as a method that was tuned in advance.
+
+\subsection{Pipeline architecture}
+
+Figure~\ref{fig:arch} gives an overview of the pipeline. We treated model calls as an expensive, slow and non-deterministic data source. Each answer is requested once and stored together with how it was produced, and everything after that is computed from stored data.
+
+\textbf{Response cache.} Every model response is stored in SQLite under the key $\mathrm{sha256}(\text{model id}, \text{prompt}, \text{parameters})$. The key includes every setting that can change an answer, such as the model revision, quantization and thinking setting. If a setting changes, the old answer can no longer be reused by mistake, and the same question is never paid for twice. A second table, the \emph{ledger}, records the model, purpose, tokens, cost, latency and cache status of every call. All costs in this report come from the ledger.
+
+\textbf{Offline mode and resumable collection.} The collection step always checks the cache first, so when a free GPU session was interrupted we could restart it without losing work. When the environment variable \texttt{SEMROUTE\_OFFLINE=1} is set, a cache miss raises an error instead of calling a model. This guarantees that rebuilding the results never spends money.
+
+\textbf{Score tables.} For each filter we write one Parquet file containing the record id, split, label, oracle answer, and a score and log-odds column for every scorer, including the calibrated ones.
+
+\textbf{Merging remote runs.} We ran collection on Kaggle in two batches, first SemBench and then GoEmotions. Each run produced an archive with its own cache and ledger. Unzipping an archive on top of our local data would have overwritten our local cache, so we merged the rows instead. While merging the GoEmotions run we compared the prompts that were present in both caches. Jev had returned slightly different scores for 782 of 1,200 repeated prompts (mean absolute difference 0.011, maximum 0.11), and Haiku gave a different answer for 14 of 1,200. We decided to keep the Kaggle answers, so the 16-filter tables use exactly the Kaggle scores, and we saved the replaced local answers in a separate file.
+
+\textbf{Scale.} The full study made 72,186 model calls (24,062 pairs for each of 3 models). This fits easily on one machine, so we chose SQLite and Parquet over a cluster or a database server.
+
+%--------------------------------------------------------------------
+\section{Results}
+
+Unless stated otherwise, all numbers below use the human labels as the oracle, all 16 filters, 10 seeds and the $(0.9, 0.9)$ target. Where useful we also report the 12 SemBench filters separately.
+
+\subsection{Q1: strong-LLM calls needed to meet the target}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/q1_calls_vs_met.pdf}
+\caption{Q1 at $P = R = 0.9$ over 16 filters: oracle calls relative to oracle-all (labels included; \sel{sample} and \sel{adaptive} at $n = 500$) and the share of runs that meet the target. Filled dots meet the target in at least 90\% of runs. The blue dot is the cheapest configuration that does.}
+\label{fig:q1}
+\end{figure}
+
+\begin{table}[t]
+\caption{Fewest strong-LLM calls (as a share of oracle-all, labels included) among the configurations that meet the target in at least 90\% of runs. A value of 1.00 means nothing was cheaper than sending every row.}
+\label{tab:q1}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{All 16 filters} & SemBench \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-6}
+Target $P/R$ & \texttt{jev\_prob} & \texttt{jev\_conf} & Qwen & Qwen cal. & \texttt{jev\_prob} \\
+\midrule
+0.80 / 0.80 & \textbf{0.42} & 0.43 & 0.97 & 1.00 & 0.25 \\
+0.90 / 0.90 & \textbf{0.49} & 0.52 & 1.00 & 1.00 & 0.42 \\
+0.95 / 0.90 & \textbf{0.46} & 0.52 & 1.00 & 1.00 & 0.45 \\
+0.90 / 0.95 & 1.00 & 1.00 & 1.00 & 1.00 & 0.53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:q1} shows every configuration at $(0.9, 0.9)$, and Table~\ref{tab:q1} lists the cheapest one that meets each target. Using thresholds learned on the other filters, Jev meets the target on 15 of the 16 filters with \textbf{49\% of the strong-LLM calls}, and \texttt{jev\_conf} needs 52\%. The open model, raw or calibrated, could not meet the target without sending every row to the oracle. Raw Qwen with fixed thresholds looks like the cheapest option in the figure (0.18 of the calls), but it does not meet the target on a single filter, so those savings do not count.
+
+\textbf{Why Jev is cheaper.} The per-filter results in Table~\ref{tab:perfilter} suggest that the main reason is ranking. Jev separates matches from non-matches better than Qwen on all 16 filters (median AUC on eval of 0.96 against 0.83), which means fewer rows fall into the uncertain band at the same quality level. In a paired comparison against raw Qwen on the same filters and seeds, Jev with \sel{fixed\_global} saves 50 percentage points more of the calls (95\% CI 40--62), with a met rate within 6 points of Qwen's (CI $-20$ to $+7$). With \sel{sample} at $n=500$ it saves 18 points more (CI 7--29). So even with labelled threshold selection, where calibration plays no role, the better ranking still makes Jev cheaper.
+
+\begin{table*}[t]
+\caption{Per-filter results for \texttt{jev\_prob} at $P = R = 0.9$ (human-label oracle, eval split). Calls are relative to oracle-all. \sel{fixed\_apriori} uses no labels at all, and \sel{fixed\_global} uses thresholds learned on the other 15 filters.}
+\label{tab:perfilter}
+\footnotesize
+\begin{tabular}{@{}llrrcc ccccc cc@{}}
+\toprule
+ & & & & \multicolumn{2}{c}{AUC (eval)} & \multicolumn{4}{c}{\sel{fixed\_apriori} (accept $\ge 0.9$, reject $\le 0.1$)} & & \multicolumn{2}{c}{\sel{fixed\_global}} \\
+\cmidrule(lr){5-6}\cmidrule(lr){7-10}\cmidrule(lr){12-13}
+Dataset & Filter & Match & Eval pos. & Jev & Qwen & Precision & Recall & Calls & Met & & Calls & Met \\
+\midrule
+SemBench & movie\_positive & 74.4\% & 927 & 0.965 & 0.908 & 1.00 & 0.99 & 0.49 & yes & & 0.74 & yes \\
+movies & movie\_negative & 25.6\% & 331 & 0.969 & 0.738 & 0.98 & 0.99 & 0.48 & yes & & 0.59 & yes \\
+ & movie\_enthusiastic & 43.3\% & 329 & 0.866 & 0.821 & 1.00 & 1.00 & 0.85 & yes & & 0.87 & yes \\
+ & movie\_harsh & 15.6\% & 138 & 0.925 & 0.707 & 1.00 & 1.00 & 0.68 & yes & & 0.72 & yes \\
+\addlinespace
+SemBench & med\_allergy & 4.2\% & 30 & 0.903 & 0.554 & 1.00 & 1.00 & 0.52 & yes & & 0.59 & yes \\
+medical & med\_acne & 4.2\% & 30 & 1.000 & 0.973 & 1.00 & 1.00 & 0.12 & yes & & 0.15 & yes \\
+ & med\_malaria & 4.2\% & 30 & 0.993 & 0.970 & 1.00 & 1.00 & 0.46 & yes & & 0.50 & yes \\
+ & med\_migraine & 4.2\% & 30 & 0.984 & 0.682 & 1.00 & 0.97 & 0.21 & yes & & 0.24 & yes \\
+ & med\_skin & 20.8\% & 150 & 0.956 & 0.949 & 1.00 & 0.91 & 0.28 & yes & & 0.31 & yes \\
+ & med\_respiratory & 12.5\% & 90 & 0.990 & 0.981 & 0.98 & 1.00 & 0.26 & yes & & 0.33 & yes \\
+ & med\_fever\_infection & 12.5\% & 90 & 0.939 & 0.681 & 1.00 & 0.97 & 0.47 & yes & & 0.42 & yes \\
+ & med\_digestive & 16.7\% & 120 & 0.981 & 0.958 & 0.94 & 1.00 & 0.28 & yes & & 0.35 & yes \\
+\addlinespace
+GoEmotions & emo\_gratitude & 6.8\% & 82 & 0.987 & 0.936 & 0.96 & 0.99 & 0.23 & yes & & 0.27 & yes \\
+ & emo\_admiration & 9.6\% & 115 & 0.890 & 0.804 & \textbf{0.90}$^{*}$ & 0.97 & 0.48 & \textbf{no} & & 0.55 & yes \\
+ & emo\_anger & 3.6\% & 43 & 0.911 & 0.839 & \textbf{0.80} & 1.00 & 0.56 & \textbf{no} & & 0.60 & \textbf{no} \\
+ & emo\_disappointment & 2.8\% & 34 & 0.838 & 0.662 & \textbf{0.80} & 0.97 & 0.66 & \textbf{no} & & 0.70 & yes \\
+\bottomrule
+\multicolumn{13}{@{}l}{$^{*}$ 0.896, just below the 0.90 target.}
+\end{tabular}
+\end{table*}
+
+None of Jev's best configurations need labels from the filter being queried. At $(0.8,0.8)$ and $(0.9,0.9)$ the best choice is \sel{fixed\_global}, and at $(0.95,0.9)$ it is \sel{fixed\_apriori}, where the stricter $hi$ makes up for Jev's over-confident yes answers. At the hardest recall target, $(0.9,0.95)$, nothing beats oracle-all over 16 filters, although on SemBench alone Jev still needs only 53\% of the calls. Across the 12 SemBench filters Jev's best configurations need between 25\% and 53\% of the calls, and in most cases the thresholds come straight from the target.
+
+\textbf{Label efficiency.} At our data sizes, the selectors that rely on labels do poorly (Figure~\ref{fig:labeleff}). \sel{adaptive} always meets the target, but it spends up to 500 labels on filters that have only 720--1,260 eval rows. As a result it needs 1.05--1.12 times the calls of oracle-all with Jev, and up to 1.52 times with calibrated Qwen, which also pays for its calibration labels. \sel{sample} with Jev uses 25--52\% of the calls but meets the target in only 38--51\% of runs, because thresholds fitted on a small sample tend to be too aggressive. We expect labelled selection to become worthwhile on much larger tables, where a fixed label budget is a small fraction of the rows.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/label_efficiency.pdf}
+\caption{Calls against label budget at $P = R = 0.9$. Filled markers meet the target in at least 90\% of runs. The dotted lines show \sel{fixed\_global}, which uses no labels from the filter.}
+\label{fig:labeleff}
+\end{figure}
+
+\subsection{Q2: do untuned thresholds work?}
+
+\begin{table}[t]
+\caption{Q2: number of filters where \sel{fixed\_apriori} (accept $\ge 0.9$, reject $\le 0.1$) meets $(0.9,0.9)$, and mean per-filter calibration error against the labels on eval (ECE with 10 bins, and Brier score).}
+\label{tab:q2}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Filters meeting} & \multicolumn{2}{c}{ECE} & Brier \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-6}
+Scorer & SemB. & GoEmo. & SemB. & GoEmo. & all 16 \\
+\midrule
+\texttt{jev\_prob} & \textbf{12/12} & 1/4 & 0.093 & 0.164 & 0.069 \\
+\texttt{jev\_conf} & 7/12 & 1/4 & 0.059 & 0.111 & 0.066 \\
+Qwen + temperature & 4/12 & 0/4 & 0.123 & 0.100 & 0.107 \\
+Qwen raw & 0/12 & 0/4 & 0.144 & 0.086 & 0.122 \\
+\addlinespace
+Qwen + Platt & -- & -- & 0.037 & 0.012 & 0.071 \\
+Qwen + isotonic & -- & -- & 0.042 & 0.013 & 0.072 \\
+\bottomrule
+\multicolumn{6}{@{}l}{Platt and isotonic were fitted but not used for routing (--).}
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/reliability.pdf}
+\caption{Reliability diagrams on eval rows, pooled by dataset (10 equal-width bins, showing bins with at least 20 rows). The ECE in each legend is computed on the pooled rows, so it differs from the per-filter means in Table~\ref{tab:q2}. On SemBench Jev stays close to the diagonal. On GoEmotions all scorers over-predict matches, and Jev does so most strongly above 0.8.}
+\label{fig:rel}
+\end{figure*}
+
+Table~\ref{tab:q2} and Figure~\ref{fig:rel} address Q2. On SemBench, the 0.9 and 0.1 values from \texttt{jev\_prob} can be used as they are, and fixed thresholds meet the target on all 12 filters without any labels. On GoEmotions this is not the case. Recall stays between 0.97 and 1.00, but precision drops to 0.80--0.90 on admiration, anger and disappointment because Jev answers yes too often. Only gratitude meets the target. Jev's ECE against the labels also increases, from 0.09 on SemBench to 0.16 on GoEmotions.
+
+We were surprised that \texttt{jev\_conf} has a lower average ECE than \texttt{jev\_prob} but fails with fixed thresholds more often. The explanation is that about half of its scores are exactly 0 or 1, and no threshold can separate rows that share the same score. An average calibration metric does not reveal this. Calibrating Qwen ourselves did help with fixed thresholds, raising the number of SemBench filters that meet the target from 0 to 4 of 12\footnote{It was 5 of 12 in our earlier SemBench-only run. On \texttt{med\_digestive} the recall lands right at the boundary (0.900 vs 0.892), and the result flips with a 0.004\% change in the fitted temperature.}. However, it costs 20\% of the data in labels, and Qwen's weaker ranking still leaves it with a wide band. Platt and isotonic scaling achieve much lower ECE than Jev (0.031 and 0.034 averaged over all 16 filters). This shows that a low ECE on its own does not explain why Jev is cheaper. How well the scores rank the rows, and where the remaining errors are, matter at least as much.
+
+\subsection{Q3: do thresholds transfer to unseen filters?}
+
+\begin{table}[t]
+\caption{Q3: \texttt{jev\_prob} thresholds learned on the thresh splits of one group of filters and applied to held-out filters. The test filter is never part of the fitting set.}
+\label{tab:q3}
+\small
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Learned on & Applied to & Met & Calls saved \\
+\midrule
+all 15 other filters & factual (8) & 100\% & 64\% \\
+all 15 other filters & subjective (8) & 88\% & 37\% \\
+factual only & subjective & 75\% & 42\% \\
+subjective only & factual & 88\% & 78\% \\
+other subjective only & subjective & 75\% & 52\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With Jev, thresholds learned on the other filters (\sel{fixed\_global}) transfer well. They meet the target on 15 of the 16 held-out filters. The exception is \texttt{emo\_anger}, where precision reaches 0.88. Qwen only transfers in the trivial sense of sending every row to the oracle. Table~\ref{tab:q3} breaks transfer down by category. Thresholds learned on a single category meet the target less often (75--88\%) than thresholds learned on all other filters, so it is better to learn them from a broad mix of filters. Subjective filters are also more expensive, with 37\% of calls saved compared to 64\% for factual filters. Because GoEmotions is now part of the subjective group, this gap can no longer be explained only by the difference between movie and medical data.
+
+\subsection{Q4: when does it break?}
+
+\textbf{Rare matches.} We have six filters with match rates between 2.8\% and 4.2\%. Jev's fixed thresholds meet the target on all four rare medical filters but fail on the rare anger and disappointment filters (4 of 6 in total). Even so, they save slightly more calls on rare filters (58\%) than on common ones (55\%). The labelled selectors are hit hardest: \sel{adaptive} saves nothing on rare filters, because the labels it needs cost more than routing saves.
+
+\textbf{Vague filters.} On the three vague filters (\emph{enthusiastic}, \emph{harsh} and \emph{disappointment}), fixed thresholds meet the target on 2 of 3 and save only 27\% of calls, compared to 63\% on the clearer filters. On SemBench, vagueness made routing more expensive but did not hurt correctness. On GoEmotions it did both.
+
+\textbf{Limits of the labels.} When we looked at the errors Jev was most confident about, many turned out to be disagreements with the label rather than clear model mistakes. On \texttt{emo\_anger}, 25 eval comments have $\texttt{jev\_prob} \ge 0.9$. Only 14 of them are labelled as anger, yet Haiku also answers yes for all 25. For example, ``I hate people'' is labelled as not angry. On \texttt{emo\_disappointment}, 13 comments score at least 0.9, only 5 are labelled positive, and Haiku agrees with Jev on 12 of them. In the movie filters we found a quote praising a film's cinematography that is labelled negative, because the critic's overall verdict was negative. Since a GoEmotions label needs two of three raters to agree, many reasonable readings of a comment are not counted as matches. Part of Jev's precision loss on GoEmotions is therefore due to the strict labels and not only to over-confidence. The medical errors look different. There, records that mention symptoms of several diseases (for example asthma symptoms in an allergy record) mislead every scorer.
+
+\subsection{Using a real paid oracle}
+
+When Claude Haiku~5.5 is the oracle, no configuration meets any target in 90\% of runs, not even oracle-all. Measured against the human labels, Haiku alone and Jev alone both reach an F1 of 0.64 over the 16 filters (0.69 and 0.71 on SemBench). Sending rows to an oracle that is no more accurate than the cheap scorer cannot improve quality, and this is the reason we use the human labels as the main oracle. With a stronger oracle, the call counts above show what routing would cost, but the final quality would be limited by that oracle.
+
+\subsection{Cost and runtime}
+
+\begin{table}[t]
+\caption{Spend for the two collection runs, measured from the ledger. Qwen ran on a free GPU.}
+\label{tab:spend}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & SemBench & GoEmotions & Total \\
+ & (16,062 pairs) & (8,000 pairs) & \\
+\midrule
+Claude Haiku 5.5 (oracle) & \$0.62 & \$0.28 & \$0.90 \\
+Jev (two scores per call) & \$0.28 & \$0.13 & \$0.42 \\
+Qwen2.5-1.5B (free T4) & \$0 & \$0 & \$0 \\
+\midrule
+Total & \$0.90 & \$0.42 & \$1.32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:spend} shows the total spend. If oracle calls are priced at Haiku's measured cost, oracle-all costs \$0.039 per 1,000 records. Jev with \sel{fixed\_global} costs \$0.036 per 1,000 records (\$0.017 for Jev and \$0.019 for the oracle) and takes 0.59 of oracle-all's latency. Since Haiku is itself a cheap model, cutting oracle calls by 51\% saves very little money in our setting, because Jev costs about 44\% as much per record as Haiku. The savings grow with the price of the oracle. With an oracle ten times as expensive as Haiku, the same routing would roughly halve the bill. The dollar figures for the open model are estimated from a placeholder hosted price. Our primary cost measure, the number of oracle calls, does not depend on any prices.
+
+\subsection{Lessons from building the pipeline}
+
+Several problems only became visible once we were working with real model outputs, and each of them led to a change in the code or the protocol.
+
+\textbf{Accuracy hides useless models.} Our first check for the oracle pilot compared plain accuracy on a sample that contained only two medical positives. A model that always answers no is 95.8\% accurate at 4.2\% selectivity, and always answering yes gives an F1 of 0.85 on \texttt{movie\_positive}, so this check could never reject a useless oracle. We changed it to balanced accuracy, required at least 10 positives and 10 negatives per filter, and made it return PASS, FAIL or INCONCLUSIVE.
+
+\textbf{Probabilities saturate.} Converting log-odds to float64 probabilities turns every $|\text{logit}| > 37$ into exactly 0 or 1. This created ties between thousands of rows and broke the threshold search. The score tables now store log-odds, and all calibrators operate on log-odds.
+
+\textbf{Unpaired comparisons.} At first the labelled sample was seeded using the scorer's name, so different scorers were evaluated on different samples, and any difference between them mixed scorer quality with sampling noise. Seeding only by (selector, filter, $n$, seed) made all comparisons paired.
+
+\textbf{Checking what the API returns.} The field we assumed was Jev's probability for the chosen answer turned out to be the margin $2P-1$, and about half of its values are exactly 0 or 1. We found this with eight probe calls (\$0.0001) before starting the full run.
+
+\textbf{Filter wording and text cleaning.} As described in Section~4.1, the loose wording of the grouped medical filters (``a skin condition'') did not match how the labels were defined, and naming the diseases fixed this. The movie quotes also contained HTML entities. Cleaning them changed 21 of the 100 pilot prompts, so pilot results from before and after the fix cannot be compared directly.
+
+\textbf{APIs are not deterministic.} When 1,200 identical prompts were sent again, 782 Jev scores changed slightly and 14 Haiku answers changed. Our results are reproducible only because of the cache: each answer is requested once and then replayed, and when caches are merged we have to decide explicitly which copy to keep.
+
+\subsection{Discussion and limitations}
+
+Overall, Jev's calibrated confidence scores mostly delivered what we hoped for in the proposal. With Jev as the cheap model, the router needs about half of the strong-LLM calls and meets the target on 15 of 16 filters, while the open model needs every call even after we calibrated it. The stronger claim, that thresholds can be taken directly from the target without any labels, held on all 12 SemBench filters but on only 1 of the 4 GoEmotions filters. Calibration depends on the data a model is applied to, and adding a second dataset changed our main conclusion.
+
+Our study has several limitations. First, the main oracle is the human labels rather than a top-tier model, and the realistic paid oracle we tested (Haiku) is no more accurate than Jev against those labels. Second, \sel{adaptive} is a simplified version of BARGAIN and its guarantee is only approximate. Third, the rare filters have only 30--43 positives in eval, so their confidence intervals are wide. Fourth, some labels depend on our own choices (the derived movie filters and the disease groups), the GoEmotions labels are a two-of-three rater vote, and the medical texts appear to be templated, with Jev reaching an AUC of 0.97--1.00 on 5 of the 8 medical filters. Fifth, we compared Jev against only one open cheap model. Sixth, the best-configuration table is selected on the same results it reports. Finally, Jev's scores are rounded to two decimals and are not deterministic across calls, and \texttt{jev\_conf} is a margin and not a probability.
+
+%--------------------------------------------------------------------
+\section{Author Contributions}
+
+\textbf{Nitin Mohan} implemented data loading and splitting for SemBench, the GoEmotions filters, the Jev API integration (including the probe that revealed the margin format), the response cache, ledger and offline mode, and the experiment runner and cost model. Nitin also ran the Kaggle collection jobs and merged their outputs, ran the oracle pilot, built the reproducibility script, and wrote most of this report.
+
+\textbf{Tilak Bhansali} implemented the cheap-model scorer and the three calibration methods, which work on log-odds, along with the calibration metrics (ECE, Brier score and reliability diagrams). Tilak led the Q2 analysis of fixed thresholds and the Q4 failure analysis, including the review of the confidently wrong records.
+
+\textbf{Nihal Ajayakumar} implemented the two-threshold router, the threshold search, the four threshold selectors (including the Clopper--Pearson tests in \sel{adaptive}) and the baselines. Nihal led the Q1 comparison and the label-efficiency analysis, as well as the Q3 transfer study.
+
+The key decisions, such as the choice of scorers and datasets, the use of the human labels as the main oracle, and the change from the proposal, were discussed and made as a team, and development on each part started once we had agreed on the approach. Each member also wrote the parts of this report that describe their own work.
+
+%--------------------------------------------------------------------
+\section{Reproducibility}
+
+All code is available at \url{https://github.com/NitinMohan03/semantic-filter-routing}. The README explains the setup, the configuration files and which output files each table in this report comes from. All inputs are pinned: the SemBench and GoEmotions data to fixed commits with SHA-256 checksums, the open models to Hugging Face commit hashes, and Jev to version \texttt{jev-1.14.0}. Splits and samples use fixed seeds, and the cache key includes every parameter that can change a model's answer. The main steps are:
+
+\begin{itemize}
+\item \texttt{scripts/download\_sembench.py} downloads the data and verifies the checksums.
+\item The configs \texttt{kaggle\_full} and \texttt{kaggle\_emotions} collect the scores on a free Kaggle GPU (using the notebook \texttt{kaggle\_collect.ipynb}) together with the Jev and Claude APIs. Each run produces a cache, a ledger and the score tables.
+\item \texttt{scripts/reproduce.py} with \texttt{configs/full16.yaml} rebuilds every result for the 16 filters offline from the merged cache, including the score tables, calibration, the routing grid in both oracle modes, and all Q1--Q4 reports. With \texttt{--verify} it deletes the results, rebuilds them and compares every CSV and Parquet file. When we rebuilt the SemBench results on a laptop, every routing decision matched the Kaggle run. Only the dollar columns differed (by 0.006\%), because the local ledger also contained the pilot calls.
+\item \texttt{report/make\_figures.py} regenerates all figures in this report.
+\item \texttt{pytest} runs 137 tests that use fake models and need no network access, API keys or GPU.
+\end{itemize}
+
+\noindent API keys are read from a local \texttt{.env} file that is not committed to the repository. Raw data, caches and results are also not committed and are shared separately as an archive.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+
+\end{document}

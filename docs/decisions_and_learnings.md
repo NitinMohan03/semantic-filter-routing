@@ -363,6 +363,72 @@ Laptop pilot (4 filters × 300 comments, $0.06), balanced accuracy against the r
 Same story as SemBench: Haiku is no better than Jev. Jev says "yes" too often on anger and
 disappointment (yes-bias about +0.18), so those should show up as failure cases in Q4.
 
+**Decision (D-22): a report for the main results, led by "calls needed".** Our main results use
+the human labels as the oracle (D-20), but the report scripts only built tables for the Haiku
+run, so the main numbers only showed up inside the ablation table. Both report scripts now take
+`--oracle-mode human_labels`, and `reproduce.py` builds both reports. I also added
+`calls_at_target.csv`: for each scorer and target, the cheapest setup that still meets the
+target on at least 90% of runs. That is the fair way to read Q1, because "calls skipped" on
+its own rewards setups that miss the target. With human labels at P = R = 0.9:
+
+| Scorer | Cheapest setup that meets it | Calls vs oracle-all |
+|---|---|---|
+| `jev_prob` | `fixed_apriori` (no labels) | 0.43 |
+| `jev_conf` | `fixed_global` | 0.47 |
+| `cheap_raw` (Qwen) | `fixed_global` (routes everything) | 1.00 |
+| `cheap_raw_temp` | `oracle_all` | 1.00 |
+
+With Haiku as the oracle no setup meets any target, not even oracle-all, so that table is all
+`none`. One caveat for the write-up: the best setup is picked on the same results it reports.
+
+## Phase 10: The GoEmotions run (Dec 8)
+
+I ran `configs/kaggle_emotions.yaml` on Kaggle: 4 emotion filters on 2,000 Reddit comments,
+8,000 pairs per model. It cost $0.42 (Haiku $0.28, Jev $0.13), with no Claude refusals.
+
+**Decision (D-23): when merging the Kaggle cache, the Kaggle answers win.** The Kaggle run
+asked Jev and Haiku again about the 300 comments per filter that my laptop pilot had already
+scored. I expected identical answers, but Jev is not deterministic: 782 of 1,200 repeat
+answers were different. The differences are small (mean 0.011, largest 0.11), and Haiku
+changed 14 of 1,200 yes/no answers. I kept the Kaggle answers, so the combined tables use
+exactly the scores from the Kaggle run, and saved the old laptop answers in a separate file.
+
+Then `reproduce.py configs/full16.yaml` built every table for all 16 filters on my laptop,
+with no model calls. With human labels at P = R = 0.9:
+
+| Scorer | 12 SemBench filters | All 16 filters |
+|---|---|---|
+| `jev_prob` | 0.42 (`fixed_apriori`, no labels) | 0.49 (`fixed_global`, met on 15/16) |
+| `jev_conf` | 0.47 (`fixed_global`) | 0.52 (`fixed_global`) |
+| `cheap_raw` (Qwen) | 1.00 | 1.00 |
+| `cheap_raw_temp` | 1.00 | 1.00 |
+
+(Calls needed vs sending everything to the strong model, cheapest setup that meets the target
+on at least 90% of runs.)
+
+What changed with the new dataset:
+
+- **The no-tuning result does not carry over to GoEmotions.** Jev's fixed thresholds
+  (`fixed_apriori`) met the target on all 12 SemBench filters, but only on 1 of 4 emotion
+  filters (gratitude). On admiration, anger and disappointment recall stays high (0.97–1.00)
+  but precision drops to 0.80–0.90: Jev says "yes" too often, which the pilot already hinted
+  at. Its calibration error against the labels is much higher here (ECE 0.20 on anger).
+- **Thresholds borrowed from other filters still mostly work.** `fixed_global` meets the
+  target on 3 of 4 emotion filters and 15 of 16 overall; only anger misses (precision 0.88).
+- **Subjective filters are harder and cost more.** With thresholds from all other filters,
+  `jev_prob` needs 36% of the calls on the 8 factual filters and 63% on the 8 subjective
+  ones (4 movie, 4 emotion). Now that the subjective group spans two datasets, this is no
+  longer just "medical vs movie".
+- **Jev still beats the other cheap model.** Qwen needs every call on every target.
+- **With Haiku as the strong model, still nothing meets any target**, same as before.
+
+**Decision (D-24): the report leads with all 16 filters.** The 12-filter number looks better
+(42%, no labels needed), but we added GoEmotions precisely to check whether the result holds
+outside SemBench. Leading with the 12 filters after seeing the 16 would hide the part that
+broke. So the headline is "Jev needs about half the strong-LLM calls (49%) on 16 filters;
+Qwen needs all of them". The SemBench-only result (fixed thresholds with no labels are
+enough) is a breakdown, and the GoEmotions miss is a Q4 failure case.
+
 ---
 
 ## Mistakes I made and what I learned
@@ -402,12 +468,15 @@ disappointment (yes-bias about +0.18), so those should show up as failure cases 
   Compare cost at a quality target, never cost alone.
 - **Don't unzip results over local data.** The Kaggle `outputs.zip` would have replaced the
   local cache and ledger, losing the pilot answers. Unzip somewhere else first, then merge.
+- **Don't assume an API gives the same answer twice.** I merged two caches expecting
+  duplicates to match. Jev returned slightly different scores for the same prompt. Now I
+  compare overlapping keys before merging and decide which run wins.
 - **Practical GPU notes:** the 14B model downloads ~30 GB of weights before 4-bit
   quantization, and a free T4 has no bfloat16, so it runs in float16.
 
 ---
 
-## Where we are now (Dec 7)
+## Where we are now (Dec 9)
 
 - The full SemBench run is done ($0.90) and reproduces on a laptop. Main result: Jev with
   fixed thresholds needs about 43% of the strong-LLM calls to meet P = R = 0.9 on all 12
@@ -415,8 +484,15 @@ disappointment (yes-bias about +0.18), so those should show up as failure cases 
 - Strong model (D-20): human labels for the main results, Claude Haiku 5.5 as the realistic
   comparison. Haiku turned out no better than Jev alone.
 - GoEmotions added (D-21): loader, configs and tests are done and the laptop pilot ran ($0.06).
-- **Next:** run `configs/kaggle_emotions.yaml` on Kaggle (about $0.45), merge its cache, build
-  the 16-filter tables with `configs/full16.yaml`, add a label-oracle report, then the write-up.
+- The label-oracle report and the "calls needed" table are done (D-22).
+- The GoEmotions Kaggle run is done ($0.42) and the 16-filter tables are built (D-23). Jev
+  still needs about half the strong-LLM calls (49%), but its no-label fixed thresholds only
+  work on 1 of the 4 emotion filters.
+- The report leads with the 16 filters (D-24).
+- The final report is written (`report/`, ACM format, 8 pages). `report/make_figures.py`
+  rebuilds its figures from `results/`, and `tectonic main.tex` builds the PDF.
+- The presentation is done (`presentation/`, 11 slides with speaker notes, about 6 minutes).
+- **Next:** submit the report and give the talk.
 
 ---
 

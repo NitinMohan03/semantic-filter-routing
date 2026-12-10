@@ -209,6 +209,42 @@ def cost_table(res: pd.DataFrame, n: int | None = None) -> pd.DataFrame:
     return _order(t)
 
 
+def calls_at_target(res: pd.DataFrame, min_met: float = 0.9) -> pd.DataFrame:
+    """Q1 as "calls needed": per scorer x target, the cheapest setup that meets the target.
+
+    Candidates are every selector at every label budget, cheap_only, and oracle_all (shared
+    by all scorers). A candidate counts if its met rate (over filters x seeds) is at least
+    `min_met`; the one with the fewest strong-LLM calls (`calls_rel`, labels included) wins.
+    `selector` is "none" when no candidate meets the target (possible when the oracle
+    itself misses it). `n_ok` / `n_cands` show how many setups met it.
+    The pick is made on the same eval results it reports, so read it as a summary of the
+    grid, not as a tuned method.
+    """
+    keys = ["scorer", "selector"] + TARGET + ["n"]
+    r = res[res["selector"].isin(SELECTORS + BASELINES)]
+    t = _summarize(r, keys)
+    base = t[t["selector"] == "oracle_all"]
+    cols = ["selector", "n", "calls_rel", "calls_rel_lo", "calls_rel_hi", "met_rate",
+            "met_rate_lo", "met_rate_hi", "f1"]
+    out = []
+    for (scorer, p, rr), g in t[t["selector"] != "oracle_all"].groupby(["scorer"] + TARGET):
+        g = pd.concat([g, base[(base["target_p"] == p) & (base["target_r"] == rr)]])
+        ok = g[g["met_rate"] >= min_met]
+        row = {"scorer": scorer, "target_p": p, "target_r": rr,
+               "n_ok": len(ok), "n_cands": len(g)}
+        if ok.empty:
+            row.update({c: np.nan for c in cols}, selector="none")
+        else:
+            best = ok.loc[ok["calls_rel"].idxmin()]
+            row.update({c: best[c] for c in cols})
+        row["calls_saved"] = 1.0 - row["calls_rel"]
+        out.append(row)
+    first = ["scorer", "target_p", "target_r", "selector", "n", "calls_rel", "calls_saved"]
+    t = pd.DataFrame(out)
+    t = t[first + [c for c in t.columns if c not in first]]
+    return t.sort_values(TARGET + ["calls_rel", "scorer"], na_position="last").reset_index(drop=True)
+
+
 # --------------------------------------------------------------------------- M5 (Q3, Q4)
 def filter_buckets(fid: str) -> dict[str, str]:
     """Category, selectivity and vagueness bucket of a filter, from its SemBench spec tags."""

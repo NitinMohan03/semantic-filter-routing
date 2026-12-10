@@ -10,7 +10,7 @@ model and its calibration**, not the router.
 
 | Question | Answered by |
 |---|---|
-| **Q1** How many strong-LLM calls does each cheap model avoid at a fixed precision/recall target? | `report/q1.csv`, `q1_paired.csv`, frontier plots |
+| **Q1** How many strong-LLM calls does each cheap model avoid at a fixed precision/recall target? | `report/calls_at_target.csv`, `q1.csv`, `q1_paired.csv`, frontier plots |
 | **Q2** Does a fixed, untuned threshold still meet the target? | `report/q2.csv` |
 | **Q3** Do thresholds chosen on some filters transfer to unseen ones? | `report/lofo.csv`, `transfer.csv` |
 | **Q4** When does it break (rare matches, vague or subjective filters)? | `report/failure_buckets.csv`, `failure_examples.csv` |
@@ -66,8 +66,8 @@ python scripts/collect_scores.py   <cfg> [--offline]   # scores + oracle answers
 python scripts/oracle_report.py    <cfg>               # oracle vs cheap model; pilot gate
 python scripts/calibrate.py        <cfg>               # temperature / Platt / isotonic on the calib split
 python scripts/run_experiment.py   <cfg> [--oracle-mode human_labels]
-python scripts/make_report_figs.py <cfg>               # M4: Q1, Q2, label efficiency, frontier, ablation
-python scripts/make_m5_report.py   <cfg>               # M5: LOFO, category transfer, failure cases
+python scripts/make_report_figs.py <cfg> [--oracle-mode human_labels]   # M4: Q1, Q2, label efficiency, frontier, ablation
+python scripts/make_m5_report.py   <cfg> [--oracle-mode human_labels]   # M5: LOFO, category transfer, failure cases
 python scripts/reproduce.py        <cfg> [--verify]    # all of the above from the cache, no model calls
 ```
 
@@ -86,7 +86,8 @@ python scripts/reproduce.py        <cfg> [--verify]    # all of the above from t
   `--verify` reruns from scratch and checks every table is identical.
 
 Outputs: `results/<name>/report/` (tables as CSV plus `tables.md` / `tables_m5.md`, figures as
-PNG), `results/<name>_labeloracle/` (ablation), `results/<name>/calibration_*.csv` and
+PNG), `results/<name>_labeloracle/report/` (the same tables with human labels as the oracle:
+the main results, D-20), `results/<name>/calibration_*.csv` and
 `reliability/*.png`.
 
 ## Data
@@ -157,8 +158,9 @@ Do not break these without logging a decision in [docs/PLAN.md](docs/PLAN.md) §
   the 4.2% filters.
 
 ## Status
-The full SemBench run is done (2026-12-06, $0.90) and its tables reproduce offline. The
-GoEmotions run (`configs/kaggle_emotions.yaml`, about $0.45) is next. Live status:
+Both full runs are done: SemBench (2026-12-06, $0.90) and GoEmotions (2026-12-08, $0.42).
+The 16-filter tables (`configs/full16.yaml`) reproduce offline and lead the report; the
+write-up is next. Live status:
 [docs/PLAN.md](docs/PLAN.md) §3.
 
 ## Team
