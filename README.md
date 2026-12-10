@@ -2,11 +2,15 @@
 
 **Group 4, Project 8 (Direction 1):** Nitin Mohan, Tilak Bhansali, Nihal Ajayakumar.
 
-A semantic filter asks an LLM a yes/no question about every row of a table, which gets
-expensive on large tables. A common fix is a router: a cheap model scores every row, rows
-scoring at least `hi` are accepted, rows scoring at most `lo` are rejected, and only the rows in
-between go to a strong LLM. Picking `lo` and `hi` usually needs labelled samples for every new
-query.
+Suppose you want to find every review that praises a movie. Asking a large model to read
+every review gets expensive. We tested whether a smaller model could handle the clear cases
+and leave the ambiguous ones for the larger model.
+
+So basically, when a semantic filter asks an LLM a yes/no question about each row in a table,
+a router can decide which rows actually need the larger model. A cheap model scores every
+row. Rows scoring at least `hi` are accepted, rows scoring at most `lo` are rejected, and
+everything in between goes to the stronger LLM. Picking `lo` and `hi` usually needs labelled
+samples for every new query.
 
 We asked whether **Jev's calibrated confidence scores** make this cheaper: fewer strong-LLM
 calls at a fixed precision/recall target, and less per-query threshold tuning, compared with a
