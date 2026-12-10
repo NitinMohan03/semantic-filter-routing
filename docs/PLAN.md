@@ -2,23 +2,15 @@
 
 This is the team's single source of truth for **what to build, in what order, and why**. It covers the remaining tasks, how each is done, and every decision made along the way.
 
-`README.md` (repo root) explains how to work in the repo: setup, pipeline, design and working rules. This file says what to work on.
+`README.md` (repo root) covers setup, the pipeline and the design choices. This file tracks what we worked on.
 
-## How to use and edit this plan
-For people and coding agents alike:
-
-1. **Before starting work:**
-   - Run `git pull`, then read §4 (Decision log), newest entries first.
-   - Run `git log -p -- docs/PLAN.md` to see what changed since you last looked.
-   - **The newest decision wins** over any older text in this file, in `README.md`, or in the code.
-2. **Claim a task** before working on it: set its `Owner` and change `Status` to `in progress`, in a small commit or PR. This stops two people (or two agents) from doing the same work.
-3. **Changing the plan:**
-   - If scope, method, metric or ordering changes, add a decision to §4 *first* (next `D-` number, date, who, what, why, and what it supersedes).
-   - Then update the affected tasks in §3. Never silently rewrite a task's meaning.
-   - Explain the decision in plain words in `docs/decisions_and_learnings.md` (why we chose it, what it replaced).
-4. **Finishing a task:** set `Status` to `done` and add one line of evidence, such as the PR number, the output file, or the key numbers. Add new results and anything that went wrong to `docs/decisions_and_learnings.md`.
-5. **Conflicts:** if the plan, a decision and the code disagree, or two teammates' decisions conflict, an agent must **stop and ask a human**. It must not pick a side on its own.
-6. Plan edits go through PRs like code. Keep the diff small, so the decision is reviewable.
+## How we used this plan
+1. Before starting work, each of us pulled the latest changes and read §4 (Decision log), newest entries first. When an older note disagreed with a newer decision, the newer decision applied.
+2. Whoever took a task set its `Owner` and changed its `Status` to `in progress`, so two people did not do the same work.
+3. Changes of scope, method, metric or ordering were first added to §4 as a decision (next `D-` number, date, who, what, why, and what it replaces), then reflected in the tasks in §3. The reasoning in plain words went into `docs/decisions_and_learnings.md`.
+4. A finished task got `Status` set to `done` and one line of evidence, such as the PR number, the output file or the key numbers.
+5. When the plan, a decision and the code disagreed, we discussed it as a team before changing anything.
+6. Plan edits went through PRs like code, with small diffs so each decision was easy to review.
 
 Status values: `todo` · `in progress` · `blocked (<why>)` · `done` · `dropped (see D-x)`.
 
