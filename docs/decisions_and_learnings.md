@@ -476,7 +476,7 @@ enough) is a breakdown, and the GoEmotions miss is a Q4 failure case.
 
 ---
 
-## Where we are now (Dec 8, evening)
+## Where we are now (Dec 9)
 
 - The full SemBench run is done ($0.90) and reproduces on a laptop. Main result: Jev with
   fixed thresholds needs about 43% of the strong-LLM calls to meet P = R = 0.9 on all 12
@@ -489,7 +489,10 @@ enough) is a breakdown, and the GoEmotions miss is a Q4 failure case.
   still needs about half the strong-LLM calls (49%), but its no-label fixed thresholds only
   work on 1 of the 4 emotion filters.
 - The report leads with the 16 filters (D-24).
-- **Next:** the write-up.
+- The final report is written (`report/`, ACM format, 8 pages). `report/make_figures.py`
+  rebuilds its figures from `results/`, and `tectonic main.tex` builds the PDF.
+- The presentation is done (`presentation/`, 11 slides with speaker notes, about 6 minutes).
+- **Next:** submit the report and give the talk.
 
 ---
 

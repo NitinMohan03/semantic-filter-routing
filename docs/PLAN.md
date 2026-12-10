@@ -137,7 +137,7 @@ How each is done:
 | T6.2 | Reproducibility check | Nitin | done (2026-12-07): on the laptop, `reproduce.py configs/kaggle_full.yaml --skip-collect --verify` gives the same routing decisions as Kaggle; 4 of 19 files differ only in `oracle_usd` / `cheap_usd` (+0.006%), because the local ledger also holds the 300 pilot Haiku calls | `reproduce.py --verify`: dry run 18/18 CSV/parquet files identical |
 | T6.3 | README cleanup | Nitin | done | README rewritten as a user guide (questions → outputs, quick start, real run, pipeline, layout) |
 | T6.5 | Cost and runtime table (proposal 4.6: total $ incl. cheap-model calls; runtime per query) | Nitin | done (code; needs T4.0d data) | D-14; `report/cost.csv`; `tests/test_jev_cost.py` |
-| T6.4 | Final report | All | in progress (outline) | `docs/report_outline.md`: sections, source file per result, must-state checklist |
+| T6.4 | Final report | All | done (2026-12-09): ACM sigconf, 8 pages, 16-filter results; slides with speaker notes | `report/main.tex` (build: `tectonic main.tex`), `report/make_figures.py`, `presentation/` |
 
 - **T6.1:** cache → calibrate → experiments (both oracle modes) → figures. No model calls when the cache is complete.
 - **T6.2:** delete `results/`, rerun, and compare the tables for the same seeds.
